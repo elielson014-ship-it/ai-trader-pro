@@ -1,4 +1,4 @@
-# AI TRADER PRO · Terminal v2.1
+# AI TRADER PRO · Terminal v3.0
 
 Painel educacional de análise técnica com login privado, aprovação administrativa, monitor multiativo e arquivos CSV. Não é um modelo preditivo treinado nem executa operações.
 
@@ -8,7 +8,7 @@ O aplicativo mantém as configurações existentes do Supabase: SUPABASE_URL, SU
 - **Kraken:** consulta REST pública de pares de criptomoedas listados, sem necessidade de chave, inicialmente só para o administrador.
 - **Twelve Data:** adicione `TWELVE_DATA_API_KEY = "sua-chave"` em Streamlit → Settings → Secrets. A chave deve ficar privada. Forex, cripto, ações dos EUA, ouro XAU/USD, WTI/USD e Brent XBR/USD estão no catálogo; acesso e atualidade dependem do plano e do mercado. Ouro/petróleo geralmente exigem plano com commodities. O plano Basic tem limite de 800 créditos/dia, sujeito às condições atuais do fornecedor.
 - O monitor exibe até 2 símbolos Twelve Data ou 3 Kraken de uma categoria por vez. Consultas são armazenadas temporariamente na memória (5 minutos e 1 minuto respectivamente), para evitar desperdício de requisições. Atualização automática funciona somente durante a sessão aberta; não é um processo 24h. Alterar ativos/temporalidades pode consumir créditos adicionais.
-- Para liberar cotações a terceiros, obtenha direitos específicos de exibição e redistribuição da fonte, inclusive para os resultados derivados. Somente então um administrador poderá definir a respectiva configuração privada `TWELVE_DATA_EXTERNAL_LICENSE = true` ou `KRAKEN_EXTERNAL_LICENSE = true`. Por padrão, usuários aprovados podem apenas analisar os próprios CSVs.
+- Para liberar cotações a terceiros, obtenha direitos específicos de exibição e redistribuição da fonte, inclusive para os resultados derivados. Somente então um administrador poderá definir a respectiva configuração privada `TWELVE_DATA_EXTERNAL_LICENSE = true` ou `KRAKEN_EXTERNAL_LICENSE = true`. Por padrão, usuários aprovados podem usar o simulador e analisar os próprios CSVs, sem visualizar cotações de terceiros.
 - A cotação das fontes externas pode divergir da Bullex. Dados antigos são marcados como tal, não são confirmação de abertura/fechamento de mercado. O serviço não inclui OTC da corretora.
 
 ## Catálogo Forex
@@ -24,3 +24,15 @@ Preparar Supabase com supabase_setup.sql e permissões necessárias. Nunca compa
 Fontes: https://twelvedata.com/pricing ; https://support.twelvedata.com/en/articles/18932660-how-you-can-use-the-data ; https://support.kraken.com/articles/360000919986-public-endpoint-examples-you-can-try-them-directly-in-a-web-browser-
 
 Projeto independente, sem afiliação às fontes de dados ou corretoras.
+
+## Terminal de demonstração v3.0
+
+- Para qualquer usuário aprovado: simulação com 10.000 pontos fictícios e escolha manual CALL/PUT para a próxima vela. Cenário sintético (índice normalizado sem relação com o preço real) ou arquivo CSV do próprio usuário, com pelo menos 51 velas positivas e válidas. O gráfico revela apenas as velas já avançadas. M1/M5/M15 são selecionáveis; no CSV o usuário deve fornecer a temporalidade correspondente. Sem chave, conexão com corretora, depósito, saque ou execução de ordens.
+- O resultado fictício é calculado pela abertura e fechamento da próxima vela revelada, com ganho ilustrativo de 80% do valor, perda total desse valor se errar e devolução em empate. Não representa condições comerciais de corretoras.
+- A sessão mede separadamente as escolhas e a concordância da regra técnica com a direção da próxima vela, antes de revelá-la; empates e AGUARDAR não contam na taxa direcional. Cenários sintéticos não validam a regra com preços reais.
+- Monitor: ordenação dos ativos selecionados por concordância absoluta dos indicadores, alerta informativo visual e som opcional para novas leituras. Registra leitura quando a vela alvo ainda não fechou e verifica a vela fechada exata nas consultas posteriores. A taxa de concordância não representa retorno ou desempenho de operações, e não usa velas de substituição quando faltam dados.
+- Histórico e saldo ficam na sessão individual da aplicação, não no banco. Exporte em CSV antes de sair ou recarregar. Não há monitor 24h ou varredura simultânea de todo o catálogo. Não requer novas configurações ou dependências.
+
+## Testes
+
+`python -m unittest discover -v` verifica os adaptadores, catálogo, indicadores, saldo fictício, revelação da vela, validação temporal e alerta.
