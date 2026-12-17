@@ -1,7 +1,8 @@
 import unittest
 import pandas as pd
 from market import (closed_candles, freshness, indicators, assessment,
-                    candles_from_kraken, candles_from_twelve)
+                    candles_from_kraken, candles_from_twelve, parse_forex_catalog, fetch_forex_catalog, CATALOG)
+from unittest.mock import patch
 class MarketTest(unittest.TestCase):
     def setUp(self):
         self.now=pd.Timestamp("2026-12-17 22:30:00",tz="UTC")
@@ -25,4 +26,26 @@ class MarketTest(unittest.TestCase):
         kr={"error":[],"result":{"XXBTZUSD":[[1760000000,"1","2","0.8","1.2","1","1",1]],"last":1760000000}}
         self.assertEqual(len(candles_from_kraken(kr)),1)
         with self.assertRaises(ValueError): candles_from_twelve({"status":"error","code":429})
+    def test_forex_catalog_real_symbols_only(self):
+        payload = {"data": [
+            {"symbol": "USD/BRL", "currency_group": "Exotic", "currency_base": "US Dollar", "currency_quote": "Brazilian Real"},
+            {"symbol": "EUR/USD", "currency_group": "Major"},
+            {"symbol": "EUR/USD"},
+            {"symbol": "USD/XYZ", "currency_group": "Exotic"},
+            {"symbol": "bad symbol"}, None,
+        ], "status": "ok"}
+        parsed = parse_forex_catalog(payload)
+        self.assertEqual([p["symbol"] for p in parsed], ["EUR/USD", "USD/BRL", "USD/XYZ"])
+        self.assertEqual(parsed[1]["quote"], "Brazilian Real")
+        self.assertEqual(parsed[0]["group"], "Major")
+        self.assertNotIn("GBP/USD", [p["symbol"] for p in parsed])
+        with patch("market.get_json", return_value=payload) as mock:
+            self.assertEqual(fetch_forex_catalog("test"), parsed)
+            mock.assert_called_once_with("https://api.twelvedata.com/forex_pairs", {"format": "JSON", "apikey": "test"})
+        for invalid in ({}, {"status":"error"}, {"data":[]}, {"data":[{"symbol":"INVALID"}]}):
+            with self.assertRaises(ValueError):
+                parse_forex_catalog(invalid)
+        self.assertGreater(len(CATALOG["Forex"]), 50)
+        self.assertEqual(len(CATALOG["Forex"]),len(set(CATALOG["Forex"])))
+
 if __name__=="__main__": unittest.main()
