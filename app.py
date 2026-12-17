@@ -108,7 +108,7 @@ if not user:
                         create_client(URL,ANON).auth.sign_up({"email":email2.strip(),"password":p1})
                         st.success("Solicitação recebida. Confirme seu e-mail, se solicitado, e aguarde a aprovação.")
                     except Exception: st.error("Não foi possível concluir o cadastro.")
-        st.caption("Acesso sujeito à aprovação. Não há conexão com sua corretora.")
+        st.caption("Acesso sujeito à aprovação. Sem conexão com corretoras. • Versão 3.1")
     st.stop()
 
 email=(getattr(user,"email","") or "").lower()
@@ -142,33 +142,39 @@ with st.sidebar:
     if is_admin: pages.append("Administração")
     page=st.radio("Navegação",pages,label_visibility="collapsed")
     st.divider()
-    st.caption("Análise educacional • Simulação sem dinheiro real • Versão 3.0")
+    st.caption("Análise educacional • Simulação sem dinheiro real • Versão 3.1")
 
-def chart(d, title):
+def chart(d, title, compact=False):
     x=d.datetime.dt.tz_convert(BRASIL) if "datetime" in d.columns else d.index
     f=go.Figure()
     f.add_trace(go.Candlestick(x=x,open=d.open,high=d.high,low=d.low,close=d.close,name="Velas fechadas",increasing_line_color="#31d9b5",decreasing_line_color="#fb7185"))
     for name,color in [("EMA 9","#58c8fa"),("EMA 21","#fbbf24"),("Banda superior","#6e809f"),("Banda inferior","#6e809f")]:
+        if compact and "Banda" in name: continue
         f.add_trace(go.Scatter(x=x,y=d[name],name=name,mode="lines",line=dict(color=color,width=1.3,dash="dot" if "Banda" in name else "solid")))
-    f.update_layout(template="plotly_dark",paper_bgcolor="#131e30",plot_bgcolor="#131e30",height=470,margin=dict(l=8,r=8,t=30,b=12),legend=dict(orientation="h",y=1.08),xaxis_rangeslider_visible=False,hovermode="x unified",font=dict(color="#a8bdd4"),xaxis=dict(showgrid=False),yaxis=dict(gridcolor="#25354b",side="right",tickformat=".6~g"),title=None)
+    f.update_layout(template="plotly_dark",paper_bgcolor="#131e30",plot_bgcolor="#131e30",height=290 if compact else 470,margin=dict(l=4,r=4,t=40 if compact else 30,b=12),legend=dict(orientation="h",y=1.06 if compact else 1.08,font=dict(size=10 if compact else 12)),xaxis_rangeslider_visible=False,hovermode="x unified",font=dict(color="#a8bdd4"),xaxis=dict(showgrid=False),yaxis=dict(gridcolor="#25354b",side="right",tickformat=".6~g"),title=None)
     st.plotly_chart(f,use_container_width=True,config={"displaylogo":False})
 
-def detail(d,symbol, minutes, active=True, historic=False):
+def detail(d,symbol, minutes, active=True, historic=False, compact=False):
     a=d.iloc[-1]
     label,score,votes=assessment(d)
     label=label if active or historic else "AGUARDAR • DADOS ANTIGOS"
-    col1,col2,col3,col4=st.columns(4)
-    col1.metric("Último fechamento",f"{a.close:.6g}")
-    col2.metric("RSI 14",f"{a['RSI 14']:.1f}")
-    col3.metric("EMA 9",f"{a['EMA 9']:.6g}")
-    col4.metric("EMA 21",f"{a['EMA 21']:.6g}")
+    if not compact:
+        col1,col2,col3,col4=st.columns(4)
+        col1.metric("Último fechamento",f"{a.close:.6g}")
+        col2.metric("RSI 14",f"{a['RSI 14']:.1f}")
+        col3.metric("EMA 9",f"{a['EMA 9']:.6g}")
+        col4.metric("EMA 21",f"{a['EMA 21']:.6g}")
     with st.container(border=True):
         st.subheader(symbol+" · "+str(minutes)+" min")
         if "ALTA" in label: st.success(label)
         elif "BAIXA" in label: st.error(label)
         else: st.warning(label)
-        st.caption(f"Confluência técnica: {score:+d}/4. Não é probabilidade de acerto nem previsão validada.")
-        chart(d.tail(100),symbol)
+        st.caption(f"Confluência técnica: {score:+d}/4. Não é probabilidade de acerto nem previsão validada." if active or historic else "Leitura atual indisponível: dados antigos.")
+        if compact:
+            col1,col2=st.columns(2)
+            col1.metric("Último fechamento",f"{a.close:.6g}")
+            col2.metric("RSI 14",f"{a['RSI 14']:.1f}")
+        chart(d.tail(60 if compact else 100),symbol,compact=compact)
         with st.expander("Como os indicadores chegaram a essa leitura"):
             for name,v in votes.items(): st.write(f"{name}: "+("alta" if v>0 else "baixa" if v<0 else "neutro"))
         with st.expander("Histórico de indicadores"):
@@ -197,58 +203,79 @@ def forex_catalog_cached(key):
         return [{"symbol": p, "group": "Não confirmado", "base": "", "quote": ""} for p in CATALOG["Forex"]], str(exc)
 
 if page=="Monitor de mercado":
-    hero("Monitor de mercado","Acompanhe velas fechadas, tendências e a atualidade das cotações.")
+    compact=st.toggle("Modo lado a lado",key="compact_monitor",help="Reduz o monitor para uma janela estreita, sem alterar as regras de análise.")
+    if compact:
+        st.markdown("""<style>
+        .block-container{max-width:820px;padding:1rem 1rem 1.5rem!important}
+        .hero{padding:14px 16px;margin-bottom:3px;border-radius:13px}
+        .hero h1{font-size:1.45rem;margin:4px 0}
+        .hero p{font-size:.82rem;line-height:1.35}
+        .eyebrow{font-size:.62rem}
+        [data-testid="stMetric"]{padding:9px 11px;border-radius:10px}
+        [data-testid="stMetricValue"]{font-size:1.18rem}
+        [data-testid="stMarkdownContainer"] p{line-height:1.35}
+        @media(max-width:480px){.block-container{padding:.6rem!important}}
+        </style>""",unsafe_allow_html=True)
+        hero("Monitor compacto","Velas fechadas · Acompanhe em uma janela separada.")
+        with st.expander("Como dividir a tela no computador"):
+            st.markdown("**Windows:** coloque o AI TRADER PRO em uma janela própria do navegador. Pressione Windows + ← nessa janela; depois escolha outra janela para a direita. Feche o menu lateral deste app usando a seta no topo da barra lateral. Mantenha as duas janelas abertas. Este terminal não incorpora sites externos, não acessa sua conta nem executa ordens.")
+    else:
+        hero("Monitor de mercado","Acompanhe velas fechadas, tendências e a atualidade das cotações.")
     allowed_sources=[]
     if is_admin or SHARE_KRAKEN: allowed_sources.append("Kraken")
     if is_admin or SHARE_TWELVE: allowed_sources.append("Twelve Data")
     if not allowed_sources:
         st.info("O monitor de cotações está reservado ao administrador até obter autorização de exibição a terceiros. O simulador e a análise CSV continuam disponíveis no menu.")
         st.stop()
-    c1,c2,c3=st.columns([1.15,1.4,1])
-    source=c1.selectbox("Fonte",allowed_sources)
-    categories=["Criptomoedas"] if source=="Kraken" else list(CATALOG)
-    category=c2.selectbox("Mercado",categories)
-    period=c3.selectbox("Temporalidade",list(INTERVALS),index=1)
-    minutes=INTERVALS[period]
-    opts=list(CATALOG[category])
-    if source=="Twelve Data" and category=="Forex":
-        if not DATA_KEY:
-            st.info("Conecte a chave TWELVE_DATA_API_KEY nos Secrets do Streamlit para consultar o catálogo e as cotações.")
-            st.stop()
-        with st.spinner("Carregando catálogo de moedas..."):
-            catalog, catalog_error = forex_catalog_cached(DATA_KEY)
-        opts = [item["symbol"] for item in catalog]
-        if catalog_error:
-            st.warning(f"Catálogo da fonte indisponível. Exibindo {len(opts)} pares de reserva, sem confirmação de cobertura. Tente novamente mais tarde.")
+    with st.expander("Configurações · fonte, ativos e atualização",expanded=not compact):
+        if compact:
+            c1=c2=c3=st
         else:
-            st.success(f"{len(opts)} pares Forex no catálogo da Twelve Data")
-        st.caption("Pesquise o símbolo no campo Ativos a acompanhar. O catálogo inclui pares principais, cruzados e exóticos; o plano pode restringir cotações individuais.")
-        groups = {"Major": "Principal", "Minor": "Cruzado / secundário", "Exotic": "Exótico"}
-        with st.expander("Ver lista de todas as paridades de moedas"):
-            table = pd.DataFrame([{"Par": item["symbol"], "Grupo": groups.get(item["group"], item["group"]), "Moeda base": item["base"], "Moeda cotada": item["quote"]} for item in catalog])
-            st.dataframe(table, hide_index=True, use_container_width=True, height=400)
-            st.caption("A listagem é uma referência de símbolos, não uma verificação de mercado aberto ou disponibilidade no plano.")
-    if source=="Twelve Data":
-        extra=st.text_input("Adicionar símbolo da Twelve Data (opcional)",placeholder="Ex.: GBP/CHF ou IBM").strip().upper()
-        if extra:
-            if re.fullmatch(r"[A-Z0-9./:_-]{1,30}",extra):
-                if extra not in opts: opts.append(extra)
-            else: st.warning("Símbolo inválido. Use letras, números e separadores de ticker.")
-    defaults = opts[:1] if source=="Twelve Data" and category=="Forex" else opts[:2]
-    symbols=st.multiselect("Ativos a acompanhar",opts,default=defaults,max_selections=3 if source=="Kraken" else 2,key="selection_"+source+"_"+category, placeholder="Digite ou selecione o símbolo da moeda")
-    st.caption("Leituras técnicas descritivas, não sinais garantidos de operação. Opções binárias têm alto risco de perda.")
-    st.caption("Kraken: consulta pública de cripto, sem chave." if source=="Kraken" else "Twelve Data: máximo de 2 ativos por leitura; ouro e petróleo dependem do plano. Limite de consultas do fornecedor se aplica.")
-    if source=="Twelve Data" and not DATA_KEY:
-        st.info("Conecte a chave TWELVE_DATA_API_KEY nos Secrets do Streamlit. A fonte não foi consultada.")
-        st.stop()
-    if not symbols:
-        st.info("Selecione ao menos um ativo.")
-        st.stop()
-    auto=st.toggle("Atualização automática enquanto esta página estiver aberta",value=False)
-    audio=st.checkbox("Som para nova leitura direcional",value=False)
-    st.caption("Alertas são informativos, não recomendações de entrada. O navegador pode bloquear a reprodução automática de som.")
-    refresh_seconds=60 if source=="Kraken" else 300
-    st.caption(f"Consulta a cada {refresh_seconds//60} min no modo automático; o botão respeita esse intervalo para economizar consultas. Preços externos podem divergir da Bullex.")
+            c1,c2,c3=st.columns([1.15,1.4,1])
+        source=c1.selectbox("Fonte",allowed_sources,key="monitor_source")
+        categories=["Criptomoedas"] if source=="Kraken" else list(CATALOG)
+        category=c2.selectbox("Mercado",categories,key="monitor_category_"+source)
+        period=c3.selectbox("Temporalidade",list(INTERVALS),index=1,key="monitor_period")
+        minutes=INTERVALS[period]
+        opts=list(CATALOG[category])
+        if source=="Twelve Data" and category=="Forex":
+            if not DATA_KEY:
+                st.info("Conecte a chave TWELVE_DATA_API_KEY nos Secrets do Streamlit para consultar o catálogo e as cotações.")
+                st.stop()
+            with st.spinner("Carregando catálogo de moedas..."):
+                catalog, catalog_error = forex_catalog_cached(DATA_KEY)
+            opts = [item["symbol"] for item in catalog]
+            if catalog_error:
+                st.warning(f"Catálogo da fonte indisponível. Exibindo {len(opts)} pares de reserva, sem confirmação de cobertura. Tente novamente mais tarde.")
+            else:
+                st.success(f"{len(opts)} pares Forex no catálogo da Twelve Data")
+            st.caption("Pesquise o símbolo no campo Ativos a acompanhar. O catálogo inclui pares principais, cruzados e exóticos; o plano pode restringir cotações individuais.")
+            groups = {"Major": "Principal", "Minor": "Cruzado / secundário", "Exotic": "Exótico"}
+            if st.checkbox("Ver lista de todas as paridades de moedas",key="catalog_show"):
+                table = pd.DataFrame([{"Par": item["symbol"], "Grupo": groups.get(item["group"], item["group"]), "Moeda base": item["base"], "Moeda cotada": item["quote"]} for item in catalog])
+                st.dataframe(table, hide_index=True, use_container_width=True, height=400)
+                st.caption("A listagem é uma referência de símbolos, não uma verificação de mercado aberto ou disponibilidade no plano.")
+        if source=="Twelve Data":
+            extra=st.text_input("Adicionar símbolo da Twelve Data (opcional)",placeholder="Ex.: GBP/CHF ou IBM").strip().upper()
+            if extra:
+                if re.fullmatch(r"[A-Z0-9./:_-]{1,30}",extra):
+                    if extra not in opts: opts.append(extra)
+                else: st.warning("Símbolo inválido. Use letras, números e separadores de ticker.")
+        defaults = opts[:1] if source=="Twelve Data" and category=="Forex" else opts[:2]
+        symbols=st.multiselect("Ativos a acompanhar",opts,default=defaults,max_selections=3 if source=="Kraken" else 2,key="selection_"+source+"_"+category, placeholder="Digite ou selecione o símbolo da moeda")
+        st.caption("Leituras técnicas descritivas, não sinais garantidos de operação. Opções binárias têm alto risco de perda.")
+        st.caption("Kraken: consulta pública de cripto, sem chave." if source=="Kraken" else "Twelve Data: máximo de 2 ativos por leitura; ouro e petróleo dependem do plano. Limite de consultas do fornecedor se aplica.")
+        if source=="Twelve Data" and not DATA_KEY:
+            st.info("Conecte a chave TWELVE_DATA_API_KEY nos Secrets do Streamlit. A fonte não foi consultada.")
+            st.stop()
+        if not symbols:
+            st.info("Selecione ao menos um ativo.")
+            st.stop()
+        auto=st.toggle("Atualização automática enquanto esta página estiver aberta",value=False,key="monitor_auto")
+        audio=st.checkbox("Som para nova leitura direcional",value=False,key="monitor_sound")
+        st.caption("Alertas são informativos, não recomendações de entrada. O navegador pode bloquear a reprodução automática de som.")
+        refresh_seconds=60 if source=="Kraken" else 300
+        st.caption(f"Consulta a cada {refresh_seconds//60} min no modo automático; o botão respeita esse intervalo para economizar consultas. Preços externos podem divergir de outras plataformas.")
     @st.fragment(run_every=30 if auto else None)
     def monitor():
         current=get_verified_user()
@@ -289,9 +316,22 @@ if page=="Monitor de mercado":
         ranking=pd.DataFrame(rows)
         if "Ordem técnica" in ranking:
             ranking=ranking.sort_values("Ordem técnica",ascending=False,na_position="last").drop(columns="Ordem técnica")
-        st.markdown("**Ranking por concordância entre indicadores**")
-        st.caption("Somente os ativos selecionados; maior confluência não significa maior chance de acerto.")
-        st.dataframe(ranking,hide_index=True,use_container_width=True)
+        if compact:
+            st.caption(f"{source} · M{minutes} · Atualização {'automática' if auto else 'manual'}")
+            for row in ranking.fillna("—").to_dict("records"):
+                with st.container(border=True):
+                    naming,reading=st.columns([1,1.3])
+                    naming.write(row["Ativo"])
+                    naming.caption("Vela: " + str(row["Última vela (Brasília)"]))
+                    if row["Leitura"]=="VIÉS DE ALTA": reading.success(row["Leitura"])
+                    elif row["Leitura"]=="VIÉS DE BAIXA": reading.error(row["Leitura"])
+                    else: reading.warning(row["Leitura"])
+                    st.caption(str(row["Dados"]) + " · Confluência " + str(row.get("Confluência","—")))
+            st.caption("Confluência técnica não é probabilidade de acerto. Dados de fonte externa, não da corretora.")
+        else:
+            st.markdown("**Ranking por concordância entre indicadores**")
+            st.caption("Somente os ativos selecionados; maior confluência não significa maior chance de acerto.")
+            st.dataframe(ranking,hide_index=True,use_container_width=True)
         if details:
             selected=st.selectbox("Ver gráfico do ativo",list(details),key="detail_"+source+"_"+category)
             d,active=details[selected]
@@ -301,8 +341,8 @@ if page=="Monitor de mercado":
                 next_close=now.floor(f"{minutes}min")+pd.Timedelta(minutes=minutes)
                 remaining=max(0,int((next_close-now).total_seconds()))
                 st.caption(f"Próximo limite teórico da vela: {next_close.tz_convert(BRASIL).strftime('%H:%M')} (Brasília) · {remaining//60:02d}:{remaining%60:02d} restantes no momento desta atualização.")
-            detail(d,selected,minutes,active)
-        with st.expander("Histórico de leituras observadas nesta sessão",expanded=True):
+            detail(d,selected,minutes,active,compact=compact)
+        with st.expander("Histórico de leituras observadas nesta sessão",expanded=not compact):
             records=[{k:v for k,v in item.items() if k!="target"} for item in history.values() if item["Fonte"]==source]
             h,n=rate(records)
             a,b,c=st.columns(3)
