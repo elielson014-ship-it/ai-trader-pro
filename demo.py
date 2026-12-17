@@ -114,12 +114,15 @@ def monitor_observe(history, source, symbol, minutes, candles, score, now):
     return True
 
 
-def alert_wav():
+def alert_wav(direction="MIXED"):
     """Short original notification tone; no asset dependency."""
     sample_rate = 16000
     t = np.arange(int(sample_rate * .24)) / sample_rate
     envelope = np.minimum(1, np.minimum(t / .02, (.24-t) / .04)).clip(0)
-    samples = (np.sin(2*np.pi*660*t)*envelope*5000).astype('<i2')
+    # Distinct ascending/descending chimes for directional notifications.
+    start,end = (520,850) if direction == "CALL" else (850,420) if direction == "PUT" else (660,660)
+    phase = 2*np.pi*(start*t+(end-start)*t*t/(2*.24))
+    samples = (np.sin(phase)*envelope*5000).astype('<i2')
     output = BytesIO()
     with wave.open(output, 'wb') as w:
         w.setnchannels(1); w.setsampwidth(2); w.setframerate(sample_rate); w.writeframes(samples.tobytes())
