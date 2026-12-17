@@ -1,5 +1,6 @@
 """Market data adapters and educational technical analysis."""
 import json
+import re
 import urllib.request
 import urllib.parse
 import urllib.error
@@ -7,7 +8,20 @@ import numpy as np
 import pandas as pd
 
 CATALOG = {
-    "Forex": ["EUR/USD", "GBP/USD", "USD/JPY", "USD/CHF", "AUD/USD", "USD/CAD", "NZD/USD", "EUR/GBP", "EUR/JPY", "GBP/JPY"],
+    # Reserva para falhas de rede; não representa cobertura confirmada do plano.
+    "Forex": [
+        "EUR/USD", "GBP/USD", "USD/JPY", "USD/CHF", "AUD/USD", "USD/CAD", "NZD/USD",
+        "EUR/GBP", "EUR/JPY", "GBP/JPY", "EUR/CHF", "EUR/AUD", "EUR/CAD", "EUR/NZD",
+        "GBP/CHF", "GBP/AUD", "GBP/CAD", "GBP/NZD", "AUD/JPY", "AUD/CHF", "AUD/CAD",
+        "AUD/NZD", "CAD/JPY", "CAD/CHF", "CHF/JPY", "NZD/JPY", "NZD/CHF", "NZD/CAD",
+        "USD/BRL", "EUR/BRL", "GBP/BRL", "USD/MXN", "EUR/MXN", "USD/CLP", "USD/COP",
+        "USD/ARS", "USD/PEN", "USD/ZAR", "EUR/ZAR", "GBP/ZAR", "USD/TRY", "EUR/TRY",
+        "GBP/TRY", "USD/SEK", "EUR/SEK", "USD/NOK", "EUR/NOK", "USD/DKK", "EUR/DKK",
+        "USD/PLN", "EUR/PLN", "USD/CZK", "EUR/CZK", "USD/HUF", "EUR/HUF", "USD/SGD",
+        "EUR/SGD", "GBP/SGD", "USD/HKD", "USD/CNH", "USD/CNY", "USD/INR", "USD/THB",
+        "USD/IDR", "USD/KRW", "USD/TWD", "USD/PHP", "USD/MYR", "USD/AED", "USD/SAR",
+        "USD/ILS", "USD/EGP", "USD/RON", "EUR/RON", "USD/ISK", "EUR/ISK",
+    ],
     "Criptomoedas": ["BTC/USD", "ETH/USD", "SOL/USD", "XRP/USD", "ADA/USD", "DOGE/USD"],
     "Ações (EUA)": ["AAPL", "MSFT", "NVDA", "TSLA", "AMZN", "GOOGL", "META", "NFLX", "AMD", "JPM"],
     "Ouro": ["XAU/USD"],
@@ -30,6 +44,41 @@ def get_json(url, params):
         raise ValueError("Fonte indisponível (HTTP " + str(exc.code) + ").") from None
     except Exception:
         raise ValueError("Não foi possível consultar a fonte de cotações.") from None
+
+def parse_forex_catalog(payload):
+    """Validate and deduplicate provider records; never invent missing pairs."""
+    if not isinstance(payload, dict) or payload.get("status") == "error":
+        raise ValueError("Catálogo Forex indisponível na fonte.")
+    records = payload.get("data")
+    if not isinstance(records, list):
+        raise ValueError("Resposta inesperada do catálogo Forex.")
+    pairs = {}
+    for row in records:
+        if not isinstance(row, dict):
+            continue
+        symbol = str(row.get("symbol", "")).strip().upper()
+        if not re.fullmatch(r"[A-Z0-9]{2,8}/[A-Z0-9]{2,8}", symbol):
+            continue
+        if symbol not in pairs:
+            pairs[symbol] = {
+                "symbol": symbol,
+                "group": str(row.get("currency_group") or "Não informado"),
+                "base": str(row.get("currency_base") or ""),
+                "quote": str(row.get("currency_quote") or ""),
+            }
+    if not pairs:
+        raise ValueError("O fornecedor não retornou pares Forex válidos.")
+    preferred = [p for p in CATALOG["Forex"] if p in pairs]
+    order = preferred + sorted(set(pairs) - set(preferred))
+    return [pairs[p] for p in order]
+
+def fetch_forex_catalog(api_key):
+    # The reference endpoint lists physical currency pairs, independently of
+    # entitlement to time-series data for each instrument.
+    params = {"format": "JSON"}
+    if api_key:
+        params["apikey"] = api_key
+    return parse_forex_catalog(get_json("https://api.twelvedata.com/forex_pairs", params))
 
 def normalize(raw, require_time=False):
     d = raw.copy()
