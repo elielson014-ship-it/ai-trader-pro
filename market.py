@@ -31,6 +31,10 @@ KRAKEN = {"BTC/USD": "XBTUSD", "ETH/USD": "ETHUSD", "SOL/USD": "SOLUSD", "XRP/US
 INTERVALS = {"1 minuto": 1, "5 minutos": 5, "15 minutos": 15, "1 hora": 60}
 OHLC = ["open", "high", "low", "close"]
 
+class ProviderRateLimit(ValueError):
+    """A provider has rejected a request due to its own quota."""
+
+
 def get_json(url, params):
     req = urllib.request.Request(url + "?" + urllib.parse.urlencode(params), headers={"User-Agent": "AI-Trader-Pro/2.0", "Accept": "application/json"})
     try:
@@ -38,7 +42,7 @@ def get_json(url, params):
             return json.load(response)
     except urllib.error.HTTPError as exc:
         if exc.code == 429:
-            raise ValueError("Limite de consultas atingido; tente novamente mais tarde.") from None
+            raise ProviderRateLimit("Limite de consultas atingido; tente novamente mais tarde.") from None
         if exc.code in (401, 403):
             raise ValueError("A fonte recusou o acesso. Confira a chave e as permissões do plano.") from None
         raise ValueError("Fonte indisponível (HTTP " + str(exc.code) + ").") from None
@@ -47,6 +51,8 @@ def get_json(url, params):
 
 def parse_forex_catalog(payload):
     """Validate and deduplicate provider records; never invent missing pairs."""
+    if isinstance(payload, dict) and str(payload.get("code")) == "429":
+        raise ProviderRateLimit("Limite de consultas do catálogo atingido.")
     if not isinstance(payload, dict) or payload.get("status") == "error":
         raise ValueError("Catálogo Forex indisponível na fonte.")
     records = payload.get("data")
@@ -122,7 +128,7 @@ def candles_from_twelve(payload):
     if payload.get("status") == "error" or not payload.get("values"):
         code = payload.get("code")
         if str(code) == "429":
-            raise ValueError("Limite do plano atingido. Aguarde a renovação da cota.")
+            raise ProviderRateLimit("Limite do plano atingido. Aguarde a renovação da cota.")
         if str(code) in ("401", "403"):
             raise ValueError("Chave inválida ou ativo não incluído no plano contratado.")
         raise ValueError("Ativo indisponível na fonte ou no seu plano.")
