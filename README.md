@@ -1,4 +1,4 @@
-# AI TRADER PRO · Terminal v3.3
+# AI TRADER PRO · Terminal v3.4
 
 Painel educacional de análise técnica com login privado, aprovação administrativa, monitor multiativo e arquivos CSV. Não é um modelo preditivo treinado nem executa operações.
 
@@ -45,3 +45,6 @@ O seletor permite até 20 ativos por categoria e apresenta a contagem. Na Twelve
 
 ## Alertas direcionais v3.3
 O monitor destaca COMPRA (CALL) como leitura técnica de alta, VENDA (PUT) como leitura técnica de baixa e AGUARDAR, com cores e registro em horário de Brasília. Não são ordens ou recomendações de entrada. O indicador só aparece enquanto a vela seguinte à última fechada ainda está em formação no relógio teórico da fonte, com confluência de pelo menos 3 ou -3 e sem fila de atualização. Dados desatualizados, indisponíveis ou em espera suprimem o alerta. A atualização visual a cada 15 segundos (inclusive no modo manual, sem novas consultas de mercado se não solicitado) ajuda a retirar alertas vencidos. Sons opcionais diferentes e uma notificação por vela/ativo/fonte/período. O fim teórico da vela alvo não equivale à hora de entrada nem vencimento de uma operação. No simulador, as expressões COMPRA AGORA e VENDA AGORA são usadas exclusivamente como rótulos fictícios da regra no exercício, sem operações reais.
+
+## Identificação da vela-alvo v3.4
+Os alertas direcionais exibem abertura e fechamento teóricos da vela-alvo, data/hora de registro em Brasília e diferença em segundos entre a abertura e o registro pelo relógio do app. Esses horários identificam a vela avaliada, não um instante recomendado de compra ou venda. O gráfico destaca o intervalo da vela-alvo sem desenhar uma vela não fechada; alertas que expiraram durante a varredura são retirados antes de exibir. O simulador indica o número da próxima vela ainda oculta. As consultas e o intervalo visual de 15 segundos permanecem sujeitos aos limites da fonte e não garantem sincronia com outras plataformas.
