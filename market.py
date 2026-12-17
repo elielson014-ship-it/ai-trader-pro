@@ -1,0 +1,143 @@
+"""Market data adapters and educational technical analysis."""
+import json
+import urllib.request
+import urllib.parse
+import urllib.error
+import numpy as np
+import pandas as pd
+
+CATALOG = {
+    "Forex": ["EUR/USD", "GBP/USD", "USD/JPY", "USD/CHF", "AUD/USD", "USD/CAD", "NZD/USD", "EUR/GBP", "EUR/JPY", "GBP/JPY"],
+    "Criptomoedas": ["BTC/USD", "ETH/USD", "SOL/USD", "XRP/USD", "ADA/USD", "DOGE/USD"],
+    "Ações (EUA)": ["AAPL", "MSFT", "NVDA", "TSLA", "AMZN", "GOOGL", "META", "NFLX", "AMD", "JPM"],
+    "Ouro": ["XAU/USD"],
+    "Petróleo": ["WTI/USD", "XBR/USD"],
+}
+KRAKEN = {"BTC/USD": "XBTUSD", "ETH/USD": "ETHUSD", "SOL/USD": "SOLUSD", "XRP/USD": "XRPUSD", "ADA/USD": "ADAUSD", "DOGE/USD": "DOGEUSD"}
+INTERVALS = {"1 minuto": 1, "5 minutos": 5, "15 minutos": 15, "1 hora": 60}
+OHLC = ["open", "high", "low", "close"]
+
+def get_json(url, params):
+    req = urllib.request.Request(url + "?" + urllib.parse.urlencode(params), headers={"User-Agent": "AI-Trader-Pro/2.0", "Accept": "application/json"})
+    try:
+        with urllib.request.urlopen(req, timeout=12) as response:
+            return json.load(response)
+    except urllib.error.HTTPError as exc:
+        if exc.code == 429:
+            raise ValueError("Limite de consultas atingido; tente novamente mais tarde.") from None
+        if exc.code in (401, 403):
+            raise ValueError("A fonte recusou o acesso. Confira a chave e as permissões do plano.") from None
+        raise ValueError("Fonte indisponível (HTTP " + str(exc.code) + ").") from None
+    except Exception:
+        raise ValueError("Não foi possível consultar a fonte de cotações.") from None
+
+def normalize(raw, require_time=False):
+    d = raw.copy()
+    d.columns = [str(c).strip().lower() for c in d.columns]
+    missing = [c for c in OHLC if c not in d.columns]
+    if missing:
+        raise ValueError("Colunas ausentes: " + ", ".join(missing))
+    for c in OHLC:
+        d[c] = pd.to_numeric(d[c], errors="coerce")
+    d = d.replace([np.inf, -np.inf], np.nan).dropna(subset=OHLC)
+    d = d[(d.low <= d[["open", "close"]].min(axis=1)) & (d.high >= d[["open", "close"]].max(axis=1)) & (d.high >= d.low)]
+    time_col = next((c for c in ["datetime", "timestamp", "time", "date"] if c in d.columns), None)
+    if time_col:
+        vals = d[time_col]
+        if pd.api.types.is_numeric_dtype(vals):
+            unit = "ms" if vals.abs().median() > 1e11 else "s"
+            d["datetime"] = pd.to_datetime(vals, unit=unit, utc=True, errors="coerce")
+        else:
+            d["datetime"] = pd.to_datetime(vals, utc=True, errors="coerce", format="mixed")
+        if d["datetime"].notna().all():
+            d = d.sort_values("datetime").drop_duplicates("datetime", keep="last")
+        elif require_time:
+            raise ValueError("A fonte retornou horários inválidos.")
+        else:
+            d = d.drop(columns=["datetime"])
+    elif require_time:
+        raise ValueError("A fonte não retornou horários.")
+    return d.reset_index(drop=True)
+
+def candles_from_kraken(payload):
+    if payload.get("error"):
+        raise ValueError("Kraken não retornou o ativo solicitado.")
+    result = payload.get("result", {})
+    data = next((v for k,v in result.items() if k != "last" and isinstance(v, list)), [])
+    if not data:
+        raise ValueError("Sem velas nesta fonte.")
+    df = pd.DataFrame(data, columns=["timestamp","open","high","low","close","vwap","volume","count"])
+    return normalize(df, True)
+
+def candles_from_twelve(payload):
+    if payload.get("status") == "error" or not payload.get("values"):
+        code = payload.get("code")
+        if str(code) == "429":
+            raise ValueError("Limite do plano atingido. Aguarde a renovação da cota.")
+        if str(code) in ("401", "403"):
+            raise ValueError("Chave inválida ou ativo não incluído no plano contratado.")
+        raise ValueError("Ativo indisponível na fonte ou no seu plano.")
+    return normalize(pd.DataFrame(payload["values"]), True)
+
+def fetch_market(symbol, minutes, source, api_key=""):
+    if source == "Kraken":
+        if symbol not in KRAKEN:
+            raise ValueError("Kraken disponível somente para os pares de criptomoedas listados.")
+        return candles_from_kraken(get_json("https://api.kraken.com/0/public/OHLC", {"pair": KRAKEN[symbol], "interval": minutes})).tail(150)
+    if not api_key:
+        raise ValueError("Configure TWELVE_DATA_API_KEY nos Secrets do Streamlit.")
+    interval = "1h" if minutes == 60 else str(minutes)+"min"
+    params = {"symbol": symbol, "interval": interval, "outputsize": 150, "timezone": "UTC", "apikey": api_key}
+    return candles_from_twelve(get_json("https://api.twelvedata.com/time_series", params))
+
+def closed_candles(df, minutes, now=None):
+    now = pd.Timestamp.now(tz="UTC") if now is None else now
+    return df[df.datetime + pd.Timedelta(minutes=minutes) <= now].copy()
+
+def freshness(df, minutes, now=None):
+    now = pd.Timestamp.now(tz="UTC") if now is None else now
+    if df.empty:
+        return False, None
+    end = df.datetime.iloc[-1] + pd.Timedelta(minutes=minutes)
+    age = (now - end).total_seconds()
+    return 0 <= age <= max(120, minutes*60+60), max(0, age)
+
+def indicators(df):
+    d=normalize(df)
+    if len(d)<35:
+        raise ValueError("São necessárias pelo menos 35 velas válidas e fechadas.")
+    c=d.close
+    d["EMA 9"]=c.ewm(span=9,adjust=False).mean()
+    d["EMA 21"]=c.ewm(span=21,adjust=False).mean()
+    delta=c.diff()
+    gain=delta.clip(lower=0).ewm(alpha=1/14,adjust=False,min_periods=14).mean()
+    loss=(-delta.clip(upper=0)).ewm(alpha=1/14,adjust=False,min_periods=14).mean()
+    rsi=100-100/(1+gain/loss.replace(0,np.nan))
+    d["RSI 14"]=rsi.mask((loss==0)&(gain>0),100).mask((loss==0)&(gain==0),50).fillna(50)
+    d["MACD"]=c.ewm(span=12,adjust=False).mean()-c.ewm(span=26,adjust=False).mean()
+    d["Sinal MACD"]=d.MACD.ewm(span=9,adjust=False).mean()
+    mid=c.rolling(20).mean()
+    sd=c.rolling(20).std(ddof=0)
+    d["Banda superior"]=mid+2*sd
+    d["Banda inferior"]=mid-2*sd
+    return d
+
+def assessment(d):
+    a,b=d.iloc[-1],d.iloc[-2]
+    def vote(x,y): return int(x>y)-int(x<y)
+    votes={"EMA 9 × EMA 21":vote(a["EMA 9"],a["EMA 21"]), "MACD × sinal":vote(a.MACD,a["Sinal MACD"]), "RSI × 50":vote(a["RSI 14"],50), "Últimos fechamentos":vote(a.close,b.close)}
+    score=sum(votes.values())
+    return ("VIÉS DE ALTA" if score>=3 else "VIÉS DE BAIXA" if score<=-3 else "AGUARDAR"), score, votes
+
+def historical_check(d):
+    # Each reading uses only indicators available on the prior candle.
+    up= (d["EMA 9"]>d["EMA 21"]).astype(int)-(d["EMA 9"]<d["EMA 21"]).astype(int)
+    mac=(d.MACD>d["Sinal MACD"]).astype(int)-(d.MACD<d["Sinal MACD"]).astype(int)
+    r=(d["RSI 14"]>50).astype(int)-(d["RSI 14"]<50).astype(int)
+    p=np.sign(d.close.diff()).fillna(0)
+    score=up+mac+r+p
+    next_move=np.sign(d.close.shift(-1)-d.open.shift(-1))
+    active=(score.abs()>=3)&next_move.notna()&(next_move!=0)&(np.arange(len(d))>=34)
+    counts=int(active.sum())
+    hits=int((active&(np.sign(score)==next_move)).sum())
+    return hits, counts
