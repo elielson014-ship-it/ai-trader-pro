@@ -1,6 +1,6 @@
 import unittest
 import pandas as pd
-from alerting import alert_direction
+from alerting import alert_direction, target_timing
 from demo import alert_wav
 
 class AlertTest(unittest.TestCase):
@@ -17,6 +17,21 @@ class AlertTest(unittest.TestCase):
         self.assertEqual(alert_direction(-4,self.start,5,self.target-pd.Timedelta(seconds=1)),('AGUARDAR',None))
         self.assertEqual(alert_direction(4,self.start,5,self.target,queued=True),('AGUARDAR',None))
         self.assertEqual(alert_direction(4,None,5,self.target),('AGUARDAR',None))
+    def test_candle_timing_and_late_alert(self):
+        record=self.target+pd.Timedelta(seconds=7.5)
+        info=target_timing(self.target,self.expiry,record,record)
+        self.assertEqual(info['opening'],'17/12 17:05:00')
+        self.assertEqual(info['closing'],'17/12 17:10:00')
+        self.assertEqual(info['recorded'],'17/12 17:05:07')
+        self.assertEqual(info['delay'],'7,5 s')
+        self.assertIsNone(target_timing(self.target,self.expiry,record,self.expiry))
+        self.assertIsNone(target_timing(self.target,self.expiry,self.target-pd.Timedelta(seconds=1),record))
+    def test_candle_timing_midnight(self):
+        target=pd.Timestamp('2026-12-18T02:55:00Z')
+        expiry=target+pd.Timedelta(minutes=5)
+        info=target_timing(target,expiry,target,target)
+        self.assertEqual(info['opening'],'17/12 23:55:00')
+        self.assertEqual(info['closing'],'18/12 00:00:00')
     def test_distinct_sounds(self):
         for direction in ('CALL','PUT','MIXED'): self.assertEqual(alert_wav(direction)[:4],b'RIFF')
         self.assertNotEqual(alert_wav('CALL'),alert_wav('PUT'))
