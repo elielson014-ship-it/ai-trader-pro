@@ -1,4 +1,4 @@
-# AI TRADER PRO · Terminal v3.0
+# AI TRADER PRO · Terminal v3.1
 
 Painel educacional de análise técnica com login privado, aprovação administrativa, monitor multiativo e arquivos CSV. Não é um modelo preditivo treinado nem executa operações.
 
@@ -36,3 +36,6 @@ Projeto independente, sem afiliação às fontes de dados ou corretoras.
 ## Testes
 
 `python -m unittest discover -v` verifica os adaptadores, catálogo, indicadores, saldo fictício, revelação da vela, validação temporal e alerta.
+
+## Modo lado a lado v3.1
+No Monitor de mercado, ative **Modo lado a lado** para reduzir o cabeçalho, o gráfico e os indicadores; os ativos selecionados passam a aparecer em cartões e as configurações/histórico podem ficar recolhidos. Feche a barra lateral pelo controle próprio do Streamlit. No Windows, abra o app e outra página em janelas separadas do navegador; use Win+← na janela do app e Win+→ na outra. O aplicativo não controla janelas do sistema, não se sobrepõe automaticamente a outras páginas e não incorpora ou acessa contas externas. Monitor, atualização automática, limites e restrições de dados permanecem iguais.
