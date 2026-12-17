@@ -9,6 +9,7 @@ import pandas as pd
 import plotly.graph_objects as go
 from supabase import create_client
 from demo import INITIAL_BALANCE, synthetic_candles, new_replay, visible, register_choice, advance, rate, monitor_observe, alert_wav
+from alerting import alert_direction, LABELS
 from quota import MAX_WATCHLIST, RequestBudget, LocalQuotaWait
 from market import ProviderRateLimit, CATALOG, KRAKEN, INTERVALS, fetch_market, fetch_forex_catalog, closed_candles, freshness, indicators, assessment, historical_check
 
@@ -109,7 +110,7 @@ if not user:
                         create_client(URL,ANON).auth.sign_up({"email":email2.strip(),"password":p1})
                         st.success("Solicitação recebida. Confirme seu e-mail, se solicitado, e aguarde a aprovação.")
                     except Exception: st.error("Não foi possível concluir o cadastro.")
-        st.caption("Acesso sujeito à aprovação. Sem conexão com corretoras. • Versão 3.2")
+        st.caption("Acesso sujeito à aprovação. Sem conexão com corretoras. • Versão 3.3")
     st.stop()
 
 email=(getattr(user,"email","") or "").lower()
@@ -135,7 +136,7 @@ if access not in ("admin","approved"):
     st.error("Acesso bloqueado." if access=="blocked" else "Seu cadastro está aguardando aprovação ou confirmação de e-mail.")
     st.stop()
 if st.session_state.get("analysis_owner") != str(user.id):
-    for k in ("demo_replay", "demo_meta", "monitor_history", "monitor_last_raw", "last_forex_catalog"):
+    for k in ("demo_replay", "demo_meta", "monitor_history", "monitor_last_raw", "last_forex_catalog", "monitor_snapshot"):
         st.session_state.pop(k, None)
     st.session_state.analysis_owner = str(user.id)
 with st.sidebar:
@@ -143,7 +144,7 @@ with st.sidebar:
     if is_admin: pages.append("Administração")
     page=st.radio("Navegação",pages,label_visibility="collapsed")
     st.divider()
-    st.caption("Análise educacional • Simulação sem dinheiro real • Versão 3.2")
+    st.caption("Análise educacional • Simulação sem dinheiro real • Versão 3.3")
 
 def chart(d, title, compact=False):
     x=d.datetime.dt.tz_convert(BRASIL) if "datetime" in d.columns else d.index
@@ -155,10 +156,11 @@ def chart(d, title, compact=False):
     f.update_layout(template="plotly_dark",paper_bgcolor="#131e30",plot_bgcolor="#131e30",height=290 if compact else 470,margin=dict(l=4,r=4,t=40 if compact else 30,b=12),legend=dict(orientation="h",y=1.06 if compact else 1.08,font=dict(size=10 if compact else 12)),xaxis_rangeslider_visible=False,hovermode="x unified",font=dict(color="#a8bdd4"),xaxis=dict(showgrid=False),yaxis=dict(gridcolor="#25354b",side="right",tickformat=".6~g"),title=None)
     st.plotly_chart(f,use_container_width=True,config={"displaylogo":False})
 
-def detail(d,symbol, minutes, active=True, historic=False, compact=False):
+def detail(d,symbol, minutes, active=True, historic=False, compact=False, live_direction=None):
     a=d.iloc[-1]
     label,score,votes=assessment(d)
     label=label if active or historic else "AGUARDAR • DADOS ANTIGOS"
+    if live_direction is not None: label=LABELS[live_direction]
     if not compact:
         col1,col2,col3,col4=st.columns(4)
         col1.metric("Último fechamento",f"{a.close:.6g}")
@@ -167,8 +169,8 @@ def detail(d,symbol, minutes, active=True, historic=False, compact=False):
         col4.metric("EMA 21",f"{a['EMA 21']:.6g}")
     with st.container(border=True):
         st.subheader(symbol+" · "+str(minutes)+" min")
-        if "ALTA" in label: st.success(label)
-        elif "BAIXA" in label: st.error(label)
+        if "ALTA" in label.upper(): st.success(label)
+        elif "BAIXA" in label.upper(): st.error(label)
         else: st.warning(label)
         st.caption(f"Confluência técnica: {score:+d}/4. Não é probabilidade de acerto nem previsão validada." if active or historic else "Leitura atual indisponível: dados antigos.")
         if compact:
@@ -298,19 +300,19 @@ if page=="Monitor de mercado":
             st.info("Selecione ao menos um ativo.")
             st.stop()
         auto=st.toggle("Atualização automática enquanto esta página estiver aberta",value=False,key="monitor_auto")
-        audio=st.checkbox("Som para nova leitura direcional",value=False,key="monitor_sound")
-        st.caption("Alertas são informativos, não recomendações de entrada. O navegador pode bloquear a reprodução automática de som.")
+        audio=st.checkbox("Som para alertas CALL e PUT",value=False,key="monitor_sound")
+        st.caption("CALL (compra): viés de alta; PUT (venda): viés de baixa. Os alertas descrevem a regra técnica e não são instruções de entrada. Sons distintos: ascendente para CALL e descendente para PUT. O navegador pode bloquear o som automático.")
         if source=="Twelve Data":
             st.caption("Cache de 5 minutos por ativo; até 6 novas consultas por minuto no aplicativo, com cota conservadora compartilhada de 720 consultas em 24 horas. A fonte pode impor limites antes disso. Ative a atualização automática para continuar o rodízio; sem ela, use Consultar / atualizar. Não é uma cotação simultânea em tempo real.")
         else:
             st.caption("Cache de 1 minuto por ativo. Preços externos podem divergir de outras plataformas.")
-    @st.fragment(run_every=30 if auto else None)
+    @st.fragment(run_every=15)
     def monitor():
         current=get_verified_user()
         auth_status=check_access(current)
         if auth_status not in ("admin","approved") or (auth_status!="admin" and not (SHARE_KRAKEN if source=="Kraken" else SHARE_TWELVE)):
             st.error("Acesso ao monitor indisponível."); return
-        st.button("Consultar / atualizar",use_container_width=False)
+        manual=st.button("Consultar / atualizar",use_container_width=False)
         rows=[]
         details={}
         if "monitor_history" not in st.session_state:
@@ -321,76 +323,98 @@ if page=="Monitor de mercado":
         if "monitor_last_raw" not in st.session_state:
             st.session_state.monitor_last_raw={}
         last_raw=st.session_state.monitor_last_raw
+        signature=(source,minutes,tuple(symbols))
+        snapshot=st.session_state.get("monitor_snapshot")
+        # Even with auto off, expire alert displays periodically without making extra market requests.
+        if auto or manual or not snapshot or snapshot["signature"]!=signature:
+            fetched=[]
+            with st.spinner("Consultando a fonte de mercado..."):
+                for symbol in symbols:
+                    queued=None
+                    cache_key=(source,symbol,minutes)
+                    try:
+                        raw,err=kraken_cached(symbol,minutes) if source=="Kraken" else twelve_cached(symbol,minutes,DATA_KEY)
+                    except LocalQuotaWait as exc:
+                        queued=str(exc)
+                        raw=last_raw.get(cache_key)
+                        err=None
+                    else:
+                        if raw is not None:
+                            last_raw[cache_key]=raw
+                            if len(last_raw)>120: del last_raw[next(iter(last_raw))]
+                    fetched.append((symbol,raw,err,queued))
+            snapshot={"signature":signature,"fetched":fetched,"checked_at":pd.Timestamp.now(tz="UTC")}
+            st.session_state.monitor_snapshot=snapshot
+        # All network requests finish before deciding whether any reading is still current.
         now=pd.Timestamp.now(tz="UTC")
-        with st.spinner("Consultando a fonte de mercado..."):
-            for symbol in symbols:
-                queued=None
-                cache_key=(source,symbol,minutes)
-                try:
-                    raw,err=kraken_cached(symbol,minutes) if source=="Kraken" else twelve_cached(symbol,minutes,DATA_KEY)
-                except LocalQuotaWait as exc:
-                    waiting+=1
-                    queued=str(exc)
-                    raw=last_raw.get(cache_key)
-                    err=None
-                    if raw is None:
-                        rows.append({"Ativo":symbol,"Dados":queued,"Leitura":"NA FILA","Última vela (Brasília)":"—","Confluência":"—"})
-                        continue
-                else:
-                    if raw is not None:
-                        last_raw[cache_key]=raw
-                        if len(last_raw)>120: del last_raw[next(iter(last_raw))]
-                if err:
-                    rows.append({"Ativo":symbol,"Dados":err,"Leitura":"Indisponível","Última vela (Brasília)":"—"})
-                    continue
-                try:
-                    now=pd.Timestamp.now(tz="UTC")
-                    closed=closed_candles(raw,minutes,now)
-                    d=indicators(closed)
-                    active,age=freshness(closed,minutes,now)
-                    label,score,_=assessment(d)
-                    stamp=(d.datetime.iloc[-1]+pd.Timedelta(minutes=minutes)).tz_convert(BRASIL)
-                    if monitor_observe(history,source,symbol,minutes,closed,score if active else 0,now):
-                        new_readings.append(symbol)
-                    rows.append({"Ativo":symbol,"Ordem técnica":abs(score) if active else -1,"Dados":("Aguardando atualização · " if queued else "")+("Recentes" if active else "Antigos / sessão possivelmente fechada"),"Leitura":label if active else "AGUARDAR","Última vela (Brasília)":stamp.strftime("%d/%m %H:%M"),"Confluência":f"{score:+d}/4" if active else "—"})
-                    details[symbol]=(d,active)
-                except ValueError as e:
-                    rows.append({"Ativo":symbol,"Dados":str(e),"Leitura":"Indisponível","Última vela (Brasília)":"—"})
-        st.caption("Painel atualizado em "+datetime.now(BRASIL).strftime("%d/%m/%Y %H:%M:%S")+" • Fonte: "+source)
+        for symbol,raw,err,queued in snapshot["fetched"]:
+            if queued: waiting+=1
+            if raw is None or err:
+                rows.append({"Ativo":symbol,"Dados":err or queued or "Sem dados","Leitura":"NA FILA" if queued else "AGUARDAR · INDISPONÍVEL","Leitura registrada (Brasília)":"—","Fim da vela alvo (Brasília)":"—","Última vela (Brasília)":"—","Confluência":"—","Ordem técnica":-1})
+                continue
+            try:
+                closed=closed_candles(raw,minutes,now)
+                d=indicators(closed)
+                _,score,_=assessment(d)
+                last_start=d.datetime.iloc[-1]
+                direction,expiry=alert_direction(score,last_start,minutes,now,queued=bool(queued))
+                active=expiry is not None
+                target=last_start+pd.Timedelta(minutes=minutes)
+                stamp=target.tz_convert(BRASIL)
+                if monitor_observe(history,source,symbol,minutes,closed,score if direction!="AGUARDAR" else 0,now):
+                    new_readings.append((symbol,direction))
+                record=history.get((source,symbol,minutes,target))
+                # If the provider revises the candle, do not present a contradictory alert as the original reading.
+                if record and direction!="AGUARDAR" and direction!=record["Leitura"]:
+                    direction="AGUARDAR"
+                registered=record["Registro UTC"].tz_convert(BRASIL).strftime("%H:%M:%S") if direction!="AGUARDAR" and record else "—"
+                state="Dados recentes da fonte" if active else "Vela desatualizada / aguarde nova consulta"
+                if queued: state="Aguardando atualização do fornecedor"
+                rows.append({"Ativo":symbol,"Ordem técnica":abs(score) if active else -1,"Dados":state,"Leitura":LABELS[direction],"Leitura registrada (Brasília)":registered,"Fim da vela alvo (Brasília)":expiry.tz_convert(BRASIL).strftime("%H:%M:%S") if expiry is not None and direction!="AGUARDAR" else "—","Última vela (Brasília)":stamp.strftime("%d/%m %H:%M"),"Confluência":f"{score:+d}/4" if active else "—"})
+                details[symbol]=(d,active,direction,expiry)
+            except ValueError as e:
+                rows.append({"Ativo":symbol,"Dados":str(e),"Leitura":"AGUARDAR · INDISPONÍVEL","Leitura registrada (Brasília)":"—","Fim da vela alvo (Brasília)":"—","Última vela (Brasília)":"—","Confluência":"—","Ordem técnica":-1})
+        st.caption("Última verificação de consultas: "+snapshot["checked_at"].tz_convert(BRASIL).strftime("%H:%M:%S")+" · Painel: "+now.tz_convert(BRASIL).strftime("%H:%M:%S")+" · Fonte: "+source)
         if waiting:
-            st.info(f"{waiting} de {len(symbols)} ativos aguardam uma nova consulta ao fornecedor. Resultados anteriores usam somente os últimos dados disponíveis.")
+            st.info(f"{waiting} de {len(symbols)} ativos aguardam nova consulta. Nenhum alerta direcional é emitido para esses ativos enquanto estiverem na fila.")
         if new_readings:
-            st.info("Novas leituras direcionais registradas: " + ", ".join(new_readings))
-            if audio: st.audio(alert_wav(), format="audio/wav", autoplay=True)
-        ranking=pd.DataFrame(rows)
-        if "Ordem técnica" in ranking:
-            ranking=ranking.sort_values("Ordem técnica",ascending=False,na_position="last").drop(columns="Ordem técnica")
+            st.info("Novos alertas técnicos: " + ", ".join(f"{symbol}: {direc}" for symbol,direc in new_readings))
+            if audio:
+                types={direc for _,direc in new_readings}
+                st.audio(alert_wav(next(iter(types)) if len(types)==1 else "MIXED"),format="audio/wav",autoplay=True)
+        ranking=pd.DataFrame(rows).sort_values("Ordem técnica",ascending=False).drop(columns="Ordem técnica")
+        st.markdown("**Alertas de direção · CALL / PUT / AGUARDAR**")
+        st.caption("Leitura dos indicadores sobre a próxima vela do fornecedor. Não é ordem de compra/venda, não confirma mercado aberto nem preço da corretora. O horário de fim é apenas o da vela analisada, não um prazo recomendado de operação.")
+        active_rows=[row for row in ranking.to_dict("records") if row["Leitura"] in (LABELS["CALL"],LABELS["PUT"])]
+        # Compact mode always shows all selected assets; desktop uses prominent cards for current alerts and the full table.
+        card_rows=ranking.to_dict("records") if compact else active_rows
+        if not active_rows and not compact:
+            st.warning("AGUARDAR · Nenhum alerta direcional atual nos ativos selecionados.")
         if compact:
             st.caption(f"{source} · M{minutes} · Atualização {'automática' if auto else 'manual'}")
-            for row in ranking.fillna("—").to_dict("records"):
-                with st.container(border=True):
-                    naming,reading=st.columns([1,1.3])
-                    naming.write(row["Ativo"])
-                    naming.caption("Vela: " + str(row["Última vela (Brasília)"]))
-                    if row["Leitura"]=="VIÉS DE ALTA": reading.success(row["Leitura"])
-                    elif row["Leitura"]=="VIÉS DE BAIXA": reading.error(row["Leitura"])
-                    else: reading.warning(row["Leitura"])
-                    st.caption(str(row["Dados"]) + " · Confluência " + str(row.get("Confluência","—")))
-            st.caption("Confluência técnica não é probabilidade de acerto. Dados de fonte externa, não da corretora.")
-        else:
-            st.markdown("**Ranking por concordância entre indicadores**")
-            st.caption("Somente os ativos selecionados; maior confluência não significa maior chance de acerto.")
+        for i in range(0,len(card_rows),1 if compact else 3):
+            group=card_rows[i:i+(1 if compact else 3)]
+            cols=[st] if compact else st.columns(len(group))
+            for slot,row in zip(cols,group):
+                with slot.container(border=True):
+                    st.markdown(f"**{row['Ativo']} · M{minutes}**")
+                    if row["Leitura"]==LABELS["CALL"]: st.success(row["Leitura"])
+                    elif row["Leitura"]==LABELS["PUT"]: st.error(row["Leitura"])
+                    else: st.warning(row["Leitura"])
+                    if row["Fim da vela alvo (Brasília)"]!="—":
+                        st.caption("Registrado: "+row["Leitura registrada (Brasília)"]+" · Fim da vela: "+row["Fim da vela alvo (Brasília)"]+" (Brasília)")
+                    st.caption(str(row["Dados"])+" · Confluência "+str(row["Confluência"]))
+        if not compact:
+            st.markdown("**Todos os ativos selecionados**")
             st.dataframe(ranking,hide_index=True,use_container_width=True)
         if details:
             selected=st.selectbox("Ver gráfico do ativo",list(details),key="detail_"+source+"_"+category)
-            d,active=details[selected]
-            if not active: st.warning("A última vela fechada está antiga. O mercado pode estar fechado ou a cotação atrasada; não há leitura atual.")
+            d,active,direction,expiry=details[selected]
+            if not active: st.warning("Leitura indisponível para a vela atual: dados antigos ou na fila de atualização.")
             else:
-                st.caption("Dados recentes, não confirmação oficial de mercado aberto. Leitura baseada somente em velas já fechadas.")
-                next_close=now.floor(f"{minutes}min")+pd.Timedelta(minutes=minutes)
-                remaining=max(0,int((next_close-now).total_seconds()))
-                st.caption(f"Próximo limite teórico da vela: {next_close.tz_convert(BRASIL).strftime('%H:%M')} (Brasília) · {remaining//60:02d}:{remaining%60:02d} restantes no momento desta atualização.")
-            detail(d,selected,minutes,active,compact=compact)
+                remaining=max(0,int((expiry-now).total_seconds()))
+                st.caption(f"Fim teórico da próxima vela na fonte: {expiry.tz_convert(BRASIL).strftime('%H:%M:%S')} (Brasília) · {remaining//60:02d}:{remaining%60:02d} restantes na verificação do painel.")
+            detail(d,selected,minutes,active,compact=compact,live_direction=direction)
         with st.expander("Histórico de leituras observadas nesta sessão",expanded=not compact):
             records=[{k:v for k,v in item.items() if k!="target"} for item in history.values() if item["Fonte"]==source]
             h,n=rate(records)
@@ -456,8 +480,10 @@ elif page=="Simulador de opções binárias":
         label,score,_=assessment(d)
         with st.container(border=True):
             st.markdown("**Leitura da regra técnica**")
-            if score>=3: st.success("VIÉS DE ALTA")
-            elif score<=-3: st.error("VIÉS DE BAIXA")
+            if not remaining: st.info("Exercício concluído · nenhuma vela seguinte.")
+            elif replay["pending"]: st.info("Escolha fictícia registrada; avance a vela.")
+            elif score>=3: st.success("COMPRA AGORA (CALL) · SIMULAÇÃO")
+            elif score<=-3: st.error("VENDA AGORA (PUT) · SIMULAÇÃO")
             else: st.warning("AGUARDAR")
             st.caption(f"Confluência: {score:+d}/4 · Não é probabilidade")
             st.divider()
@@ -470,8 +496,8 @@ elif page=="Simulador de opções binárias":
                 max_stake=min(1000,int(replay['balance']))
                 stake=st.number_input("Pontos fictícios",min_value=1,max_value=max_stake,value=min(100,max_stake),step=1,key="demo_stake_"+str(replay['cursor'])+"_"+str(max_stake))
                 x,y=st.columns(2)
-                call=x.button("↗ CALL",use_container_width=True,type="primary")
-                put=y.button("↘ PUT",use_container_width=True)
+                call=x.button("↗ COMPRA · CALL",use_container_width=True,type="primary")
+                put=y.button("↘ VENDA · PUT",use_container_width=True)
                 if call or put:
                     register_choice(replay,"CALL" if call else "PUT",int(stake))
                     st.rerun()
