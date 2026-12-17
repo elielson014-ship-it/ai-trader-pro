@@ -1,4 +1,4 @@
-# AI TRADER PRO · Terminal v2
+# AI TRADER PRO · Terminal v2.1
 
 Painel educacional de análise técnica com login privado, aprovação administrativa, monitor multiativo e arquivos CSV. Não é um modelo preditivo treinado nem executa operações.
 
@@ -10,6 +10,9 @@ O aplicativo mantém as configurações existentes do Supabase: SUPABASE_URL, SU
 - O monitor exibe até 2 símbolos Twelve Data ou 3 Kraken de uma categoria por vez. Consultas são armazenadas temporariamente na memória (5 minutos e 1 minuto respectivamente), para evitar desperdício de requisições. Atualização automática funciona somente durante a sessão aberta; não é um processo 24h. Alterar ativos/temporalidades pode consumir créditos adicionais.
 - Para liberar cotações a terceiros, obtenha direitos específicos de exibição e redistribuição da fonte, inclusive para os resultados derivados. Somente então um administrador poderá definir a respectiva configuração privada `TWELVE_DATA_EXTERNAL_LICENSE = true` ou `KRAKEN_EXTERNAL_LICENSE = true`. Por padrão, usuários aprovados podem apenas analisar os próprios CSVs.
 - A cotação das fontes externas pode divergir da Bullex. Dados antigos são marcados como tal, não são confirmação de abertura/fechamento de mercado. O serviço não inclui OTC da corretora.
+
+## Catálogo Forex
+O monitor lê a lista de pares físicos diretamente de `/forex_pairs` da Twelve Data, com cache de uma hora. É possível pesquisar símbolos no seletor de ativos e visualizar o catálogo completo. Se a referência não puder ser carregada, uma lista de reserva maior é exibida com aviso. A listagem não confirma acesso às cotações de cada par, que depende do plano, da sessão e da disponibilidade de dados. O limite de até dois pares simultâneos é mantido para controlar o consumo da API, e pares OTC específicos da Bullex não são cobertos.
 
 ## Análise
 EMA 9/21, RSI 14, MACD, Bollinger. A soma de 4 comparações indica viés de alta, baixa ou aguardar, não uma previsão probabilística. O monitor exclui candles ainda em formação. A verificação histórica CSV é apenas descritiva, não uma validação independente. CSV deve conter 35 velas fechadas válidas com colunas open, high, low, close; datas opcionais, interpretadas como UTC sem fuso especificado.
