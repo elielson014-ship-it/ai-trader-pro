@@ -1,4 +1,4 @@
-# AI TRADER PRO · Terminal v3.2
+# AI TRADER PRO · Terminal v3.3
 
 Painel educacional de análise técnica com login privado, aprovação administrativa, monitor multiativo e arquivos CSV. Não é um modelo preditivo treinado nem executa operações.
 
@@ -42,3 +42,6 @@ No Monitor de mercado, ative **Modo lado a lado** para reduzir o cabeçalho, o g
 
 ## Seleção multiativo v3.2
 O seletor permite até 20 ativos por categoria e apresenta a contagem. Na Twelve Data, o aplicativo limita novas consultas (incluindo catálogo) a 6 por janela móvel de 60 segundos e 720 por janela móvel de 24 horas, compartilhadas entre sessões do mesmo processo. O cache de cotações permanece em 5 minutos e armazena somente velas já fechadas no momento da consulta, para evitar tratar uma vela parcial antiga como fechada. Quando não há uma vaga, ativos novos aparecem como NA FILA e ativos já consultados exibem a última informação com aviso. Com atualização automática, o rodízio tenta completar a lista conforme vagas disponíveis; sem ela, é necessário atualizar manualmente. O limite é local, não mede o consumo real da conta; pode reiniciar com a instância do app e a fonte pode recusar antes, inclusive por uso externo. HTTP 429/erro de cota coloca as novas consultas em pausa temporária. Não há promessa de atualização simultânea, nem mudança de licenças de dados.
+
+## Alertas direcionais v3.3
+O monitor destaca COMPRA (CALL) como leitura técnica de alta, VENDA (PUT) como leitura técnica de baixa e AGUARDAR, com cores e registro em horário de Brasília. Não são ordens ou recomendações de entrada. O indicador só aparece enquanto a vela seguinte à última fechada ainda está em formação no relógio teórico da fonte, com confluência de pelo menos 3 ou -3 e sem fila de atualização. Dados desatualizados, indisponíveis ou em espera suprimem o alerta. A atualização visual a cada 15 segundos (inclusive no modo manual, sem novas consultas de mercado se não solicitado) ajuda a retirar alertas vencidos. Sons opcionais diferentes e uma notificação por vela/ativo/fonte/período. O fim teórico da vela alvo não equivale à hora de entrada nem vencimento de uma operação. No simulador, as expressões COMPRA AGORA e VENDA AGORA são usadas exclusivamente como rótulos fictícios da regra no exercício, sem operações reais.
