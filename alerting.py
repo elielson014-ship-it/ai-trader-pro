@@ -20,3 +20,24 @@ def alert_direction(score, last_closed_start, minutes, now, queued=False):
     if not target <= now < expires:
         return 'AGUARDAR', None
     return ('CALL' if score >= 3 else 'PUT' if score <= -3 else 'AGUARDAR'), expires
+
+
+def target_timing(target, expires, recorded, now, timezone='America/Sao_Paulo'):
+    """Describe the candle actually referenced, not an order entry time.
+
+    The alert cannot predate target opening, and must be withdrawn when the
+    theoretical target candle closes. Delay is measured on the app clock;
+    provider transport latency and a broker's quotes are not measured here.
+    """
+    if any(x is None or pd.isna(x) for x in (target, expires, recorded, now)):
+        return None
+    if not target <= recorded <= now < expires:
+        return None
+    def local_stamp(value):
+        return value.tz_convert(timezone).strftime('%d/%m %H:%M:%S')
+    return {
+        'opening': local_stamp(target),
+        'closing': local_stamp(expires),
+        'recorded': local_stamp(recorded),
+        'delay': f'{(recorded-target).total_seconds():.1f} s'.replace('.', ','),
+    }
