@@ -9,7 +9,8 @@ import pandas as pd
 import plotly.graph_objects as go
 from supabase import create_client
 from demo import INITIAL_BALANCE, synthetic_candles, new_replay, visible, register_choice, advance, rate, monitor_observe, alert_wav
-from market import CATALOG, KRAKEN, INTERVALS, fetch_market, fetch_forex_catalog, closed_candles, freshness, indicators, assessment, historical_check
+from quota import MAX_WATCHLIST, RequestBudget, LocalQuotaWait
+from market import ProviderRateLimit, CATALOG, KRAKEN, INTERVALS, fetch_market, fetch_forex_catalog, closed_candles, freshness, indicators, assessment, historical_check
 
 st.set_page_config(page_title="AI TRADER PRO | Terminal", page_icon="📈", layout="wide")
 st.markdown("""
@@ -108,7 +109,7 @@ if not user:
                         create_client(URL,ANON).auth.sign_up({"email":email2.strip(),"password":p1})
                         st.success("Solicitação recebida. Confirme seu e-mail, se solicitado, e aguarde a aprovação.")
                     except Exception: st.error("Não foi possível concluir o cadastro.")
-        st.caption("Acesso sujeito à aprovação. Sem conexão com corretoras. • Versão 3.1")
+        st.caption("Acesso sujeito à aprovação. Sem conexão com corretoras. • Versão 3.2")
     st.stop()
 
 email=(getattr(user,"email","") or "").lower()
@@ -134,7 +135,7 @@ if access not in ("admin","approved"):
     st.error("Acesso bloqueado." if access=="blocked" else "Seu cadastro está aguardando aprovação ou confirmação de e-mail.")
     st.stop()
 if st.session_state.get("analysis_owner") != str(user.id):
-    for k in ("demo_replay", "demo_meta", "monitor_history"):
+    for k in ("demo_replay", "demo_meta", "monitor_history", "monitor_last_raw", "last_forex_catalog"):
         st.session_state.pop(k, None)
     st.session_state.analysis_owner = str(user.id)
 with st.sidebar:
@@ -142,7 +143,7 @@ with st.sidebar:
     if is_admin: pages.append("Administração")
     page=st.radio("Navegação",pages,label_visibility="collapsed")
     st.divider()
-    st.caption("Análise educacional • Simulação sem dinheiro real • Versão 3.1")
+    st.caption("Análise educacional • Simulação sem dinheiro real • Versão 3.2")
 
 def chart(d, title, compact=False):
     x=d.datetime.dt.tz_convert(BRASIL) if "datetime" in d.columns else d.index
@@ -186,18 +187,35 @@ def detail(d,symbol, minutes, active=True, historic=False, compact=False):
 
 @st.cache_data(ttl=60,max_entries=60,show_spinner=False)
 def kraken_cached(symbol,minutes):
-    try: return fetch_market(symbol,minutes,"Kraken"),None
+    requested_at=pd.Timestamp.now(tz="UTC")
+    # Freeze which candles were already closed at request time. Never turn a cached partial candle into a closed candle later.
+    try: return closed_candles(fetch_market(symbol,minutes,"Kraken"),minutes,requested_at),None
     except ValueError as e: return None,str(e)
 
-@st.cache_data(ttl=300,max_entries=100,show_spinner=False)
+@st.cache_resource(show_spinner=False)
+def twelve_budget():
+    return RequestBudget()
+
+@st.cache_data(ttl=300,max_entries=120,show_spinner=False)
 def twelve_cached(symbol,minutes,key):
-    try: return fetch_market(symbol,minutes,"Twelve Data",key),None
+    budget=twelve_budget()
+    budget.reserve()  # on actual cache miss, before contacting the provider
+    requested_at=pd.Timestamp.now(tz="UTC")
+    try: return closed_candles(fetch_market(symbol,minutes,"Twelve Data",key),minutes,requested_at),None
+    except ProviderRateLimit:
+        budget.pause()
+        raise LocalQuotaWait("Limite informado pela fonte; consultas pausadas por alguns minutos.") from None
     except ValueError as e: return None,str(e)
 
 @st.cache_data(ttl=3600,max_entries=8,show_spinner=False)
 def forex_catalog_cached(key):
+    budget=twelve_budget()
+    budget.reserve()
     try:
         return fetch_forex_catalog(key), None
+    except ProviderRateLimit:
+        budget.pause()
+        raise LocalQuotaWait("Limite informado pela fonte; catálogo temporariamente indisponível.") from None
     except ValueError as exc:
         # Short-lived fallback avoids repeatedly hitting a failing API.
         return [{"symbol": p, "group": "Não confirmado", "base": "", "quote": ""} for p in CATALOG["Forex"]], str(exc)
@@ -243,7 +261,14 @@ if page=="Monitor de mercado":
                 st.info("Conecte a chave TWELVE_DATA_API_KEY nos Secrets do Streamlit para consultar o catálogo e as cotações.")
                 st.stop()
             with st.spinner("Carregando catálogo de moedas..."):
-                catalog, catalog_error = forex_catalog_cached(DATA_KEY)
+                try:
+                    catalog, catalog_error = forex_catalog_cached(DATA_KEY)
+                except LocalQuotaWait as exc:
+                    # Don't cache the denial; use known catalog if this session loaded it.
+                    catalog = st.session_state.get("last_forex_catalog") or [{"symbol": p, "group": "Não confirmado", "base": "", "quote": ""} for p in CATALOG["Forex"]]
+                    catalog_error = str(exc)
+                else:
+                    if not catalog_error: st.session_state.last_forex_catalog = catalog
             opts = [item["symbol"] for item in catalog]
             if catalog_error:
                 st.warning(f"Catálogo da fonte indisponível. Exibindo {len(opts)} pares de reserva, sem confirmação de cobertura. Tente novamente mais tarde.")
@@ -262,9 +287,10 @@ if page=="Monitor de mercado":
                     if extra not in opts: opts.append(extra)
                 else: st.warning("Símbolo inválido. Use letras, números e separadores de ticker.")
         defaults = opts[:1] if source=="Twelve Data" and category=="Forex" else opts[:2]
-        symbols=st.multiselect("Ativos a acompanhar",opts,default=defaults,max_selections=3 if source=="Kraken" else 2,key="selection_"+source+"_"+category, placeholder="Digite ou selecione o símbolo da moeda")
+        symbols=st.multiselect("Ativos a acompanhar",opts,default=defaults,max_selections=MAX_WATCHLIST,key="selection_"+source+"_"+category, placeholder="Digite ou selecione o símbolo da moeda")
+        st.caption(f"{len(symbols)}/{min(MAX_WATCHLIST,len(opts))} ativos selecionados nesta categoria. A cobertura depende da fonte e do plano.")
         st.caption("Leituras técnicas descritivas, não sinais garantidos de operação. Opções binárias têm alto risco de perda.")
-        st.caption("Kraken: consulta pública de cripto, sem chave." if source=="Kraken" else "Twelve Data: máximo de 2 ativos por leitura; ouro e petróleo dependem do plano. Limite de consultas do fornecedor se aplica.")
+        st.caption("Kraken: consulta pública de cripto, sem chave." if source=="Kraken" else "Twelve Data: até 20 ativos por categoria, consultados em rodízio. Ouro e petróleo dependem do plano. Espera e dados antigos são identificados no painel.")
         if source=="Twelve Data" and not DATA_KEY:
             st.info("Conecte a chave TWELVE_DATA_API_KEY nos Secrets do Streamlit. A fonte não foi consultada.")
             st.stop()
@@ -274,8 +300,10 @@ if page=="Monitor de mercado":
         auto=st.toggle("Atualização automática enquanto esta página estiver aberta",value=False,key="monitor_auto")
         audio=st.checkbox("Som para nova leitura direcional",value=False,key="monitor_sound")
         st.caption("Alertas são informativos, não recomendações de entrada. O navegador pode bloquear a reprodução automática de som.")
-        refresh_seconds=60 if source=="Kraken" else 300
-        st.caption(f"Consulta a cada {refresh_seconds//60} min no modo automático; o botão respeita esse intervalo para economizar consultas. Preços externos podem divergir de outras plataformas.")
+        if source=="Twelve Data":
+            st.caption("Cache de 5 minutos por ativo; até 6 novas consultas por minuto no aplicativo, com cota conservadora compartilhada de 720 consultas em 24 horas. A fonte pode impor limites antes disso. Ative a atualização automática para continuar o rodízio; sem ela, use Consultar / atualizar. Não é uma cotação simultânea em tempo real.")
+        else:
+            st.caption("Cache de 1 minuto por ativo. Preços externos podem divergir de outras plataformas.")
     @st.fragment(run_every=30 if auto else None)
     def monitor():
         current=get_verified_user()
@@ -289,10 +317,29 @@ if page=="Monitor de mercado":
             st.session_state.monitor_history={}
         history=st.session_state.monitor_history
         new_readings=[]
+        waiting=0
+        if "monitor_last_raw" not in st.session_state:
+            st.session_state.monitor_last_raw={}
+        last_raw=st.session_state.monitor_last_raw
         now=pd.Timestamp.now(tz="UTC")
         with st.spinner("Consultando a fonte de mercado..."):
             for symbol in symbols:
-                raw,err=kraken_cached(symbol,minutes) if source=="Kraken" else twelve_cached(symbol,minutes,DATA_KEY)
+                queued=None
+                cache_key=(source,symbol,minutes)
+                try:
+                    raw,err=kraken_cached(symbol,minutes) if source=="Kraken" else twelve_cached(symbol,minutes,DATA_KEY)
+                except LocalQuotaWait as exc:
+                    waiting+=1
+                    queued=str(exc)
+                    raw=last_raw.get(cache_key)
+                    err=None
+                    if raw is None:
+                        rows.append({"Ativo":symbol,"Dados":queued,"Leitura":"NA FILA","Última vela (Brasília)":"—","Confluência":"—"})
+                        continue
+                else:
+                    if raw is not None:
+                        last_raw[cache_key]=raw
+                        if len(last_raw)>120: del last_raw[next(iter(last_raw))]
                 if err:
                     rows.append({"Ativo":symbol,"Dados":err,"Leitura":"Indisponível","Última vela (Brasília)":"—"})
                     continue
@@ -305,11 +352,13 @@ if page=="Monitor de mercado":
                     stamp=(d.datetime.iloc[-1]+pd.Timedelta(minutes=minutes)).tz_convert(BRASIL)
                     if monitor_observe(history,source,symbol,minutes,closed,score if active else 0,now):
                         new_readings.append(symbol)
-                    rows.append({"Ativo":symbol,"Ordem técnica":abs(score) if active else -1,"Dados":"Recentes" if active else "Antigos / sessão possivelmente fechada","Leitura":label if active else "AGUARDAR","Última vela (Brasília)":stamp.strftime("%d/%m %H:%M"),"Confluência":f"{score:+d}/4" if active else "—"})
+                    rows.append({"Ativo":symbol,"Ordem técnica":abs(score) if active else -1,"Dados":("Aguardando atualização · " if queued else "")+("Recentes" if active else "Antigos / sessão possivelmente fechada"),"Leitura":label if active else "AGUARDAR","Última vela (Brasília)":stamp.strftime("%d/%m %H:%M"),"Confluência":f"{score:+d}/4" if active else "—"})
                     details[symbol]=(d,active)
                 except ValueError as e:
                     rows.append({"Ativo":symbol,"Dados":str(e),"Leitura":"Indisponível","Última vela (Brasília)":"—"})
         st.caption("Painel atualizado em "+datetime.now(BRASIL).strftime("%d/%m/%Y %H:%M:%S")+" • Fonte: "+source)
+        if waiting:
+            st.info(f"{waiting} de {len(symbols)} ativos aguardam uma nova consulta ao fornecedor. Resultados anteriores usam somente os últimos dados disponíveis.")
         if new_readings:
             st.info("Novas leituras direcionais registradas: " + ", ".join(new_readings))
             if audio: st.audio(alert_wav(), format="audio/wav", autoplay=True)
