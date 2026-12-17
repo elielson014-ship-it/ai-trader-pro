@@ -1,106 +1,117 @@
+import os
 import streamlit as st
 import pandas as pd
 import numpy as np
 import plotly.graph_objects as go
+from supabase import create_client
 
 st.set_page_config(page_title="AI TRADER PRO", page_icon="📈", layout="wide")
-st.markdown("""
-<style>
-.stApp {background:#0b1020;color:#eef2ff}
-[data-testid="stMetric"] {background:#151d32;padding:14px;border-radius:12px}
-h1,h2,h3 {color:#e8eefc}
-</style>
-""", unsafe_allow_html=True)
-
+def secret(k):
+    try: return st.secrets[k]
+    except Exception: return os.getenv(k)
+URL, ANON, SERVICE = secret("SUPABASE_URL"), secret("SUPABASE_ANON_KEY"), secret("SUPABASE_SERVICE_ROLE_KEY")
+ADMIN = str(secret("ADMIN_EMAIL") or "").strip().lower()
 st.title("📈 AI TRADER PRO")
-st.caption("Analisador educacional de mercado • Versão 1.0")
-st.warning("Ferramenta educacional, não é recomendação financeira. Opções binárias envolvem alto risco de perda. Nenhum indicador prevê com certeza a próxima vela. Não conecte sua conta da corretora nem compartilhe senhas.")
-
+st.caption("Analisador educacional de mercado • Acesso privado")
+if not all([URL, ANON, SERVICE, ADMIN]):
+    st.error("Login ainda não configurado. Crie um projeto Supabase, execute supabase_setup.sql no SQL Editor e adicione SUPABASE_URL, SUPABASE_ANON_KEY, SUPABASE_SERVICE_ROLE_KEY e ADMIN_EMAIL em Streamlit → Settings → Secrets. Nunca compartilhe a SERVICE_ROLE_KEY.")
+    st.stop()
+try:
+    auth = create_client(URL, ANON)
+    admin_db = create_client(URL, SERVICE)
+except Exception as e:
+    st.error(f"Falha ao conectar autenticação: {e}"); st.stop()
+if "user" not in st.session_state: st.session_state.user = None
+def signout():
+    st.session_state.user = None
+    st.rerun()
+if st.session_state.user is None:
+    t1,t2 = st.tabs(["Entrar","Solicitar acesso"])
+    with t1:
+        with st.form("login"):
+            em=st.text_input("E-mail"); pw=st.text_input("Senha",type="password")
+            go=st.form_submit_button("Entrar",use_container_width=True)
+        if go:
+            try:
+                st.session_state.user=auth.auth.sign_in_with_password({"email":em.strip(),"password":pw}).user
+                st.rerun()
+            except Exception: st.error("Login não realizado. Confira os dados e confirme seu e-mail.")
+    with t2:
+        with st.form("signup"):
+            em2=st.text_input("E-mail",key="new_email"); p1=st.text_input("Senha (mínimo 8 caracteres)",type="password"); p2=st.text_input("Repita a senha",type="password")
+            go2=st.form_submit_button("Solicitar cadastro",use_container_width=True)
+        if go2:
+            if len(p1)<8: st.error("Use pelo menos 8 caracteres.")
+            elif p1!=p2: st.error("As senhas não coincidem.")
+            else:
+                try:
+                    auth.auth.sign_up({"email":em2.strip(),"password":p1})
+                    st.success("Cadastro recebido. Confirme o e-mail, se solicitado, e aguarde a aprovação do administrador.")
+                except Exception: st.error("Não foi possível cadastrar. Verifique o e-mail e tente novamente.")
+    st.stop()
+user=st.session_state.user
+email=(getattr(user,"email","") or "").lower()
+is_admin=email==ADMIN
+st.sidebar.write(email)
+st.sidebar.button("Sair",on_click=signout)
+if is_admin:
+    st.sidebar.success("Administrador")
+    st.subheader("Aprovação de usuários")
+    try:
+        rows=admin_db.table("profiles").select("id,email,status,created_at").order("created_at",desc=True).execute().data or []
+        if not rows: st.info("Nenhum cadastro ainda.")
+        for row in rows:
+            x,y,z=st.columns([3,2,2]); x.write(row["email"]); y.write(row["status"])
+            if row["email"].lower()==ADMIN: z.caption("Administrador")
+            elif row["status"]=="approved":
+                if z.button("Bloquear",key="b"+row["id"]):
+                    admin_db.table("profiles").update({"status":"blocked"}).eq("id",row["id"]).execute(); st.rerun()
+            else:
+                if z.button("Aprovar",key="a"+row["id"]):
+                    admin_db.table("profiles").update({"status":"approved"}).eq("id",row["id"]).execute(); st.rerun()
+    except Exception as e: st.error(f"Erro ao listar usuários: {e}")
+else:
+    try: status=auth.table("profiles").select("status").eq("id",user.id).single().execute().data["status"]
+    except Exception: status="pending"
+    if status!="approved":
+        st.error("Acesso bloqueado." if status=="blocked" else "Cadastro aguardando aprovação do administrador.")
+        st.stop()
+st.warning("Ferramenta educacional, não é recomendação financeira. Nenhum indicador prevê com certeza a próxima vela. Não conecte sua conta da corretora.")
 with st.sidebar:
     st.header("Configurações")
-    asset = st.selectbox("Ativo", ["EUR/USD", "GBP/USD", "USD/JPY", "Outro"])
-    timeframe = st.selectbox("Temporalidade do gráfico", ["1 minuto", "5 minutos", "15 minutos", "1 hora"])
-    st.markdown("---")
-    st.caption("Envie um CSV com colunas: open, high, low, close. Os dados devem estar em ordem cronológica, do mais antigo ao mais recente.")
-
-st.subheader("1. Insira os dados do gráfico")
-uploaded = st.file_uploader("Carregar histórico em CSV", type=["csv"])
-st.caption("Não há cotação ao vivo nesta primeira versão. Use um histórico exportado da sua plataforma. Não use dados inventados para tomar decisões.")
-
+    asset=st.selectbox("Ativo",["EUR/USD","GBP/USD","USD/JPY","BTC/USD","ETH/USD","XAU/USD","WTI","Brent","Ação (CSV)","Outro"])
+    timeframe=st.selectbox("Temporalidade",["1 minuto","5 minutos","15 minutos","1 hora"])
+    st.caption("Dados ao vivo e scanner mult mercado ainda não estão conectados.")
+st.subheader("Análise por arquivo CSV")
+uploaded=st.file_uploader("Carregar histórico CSV",type=["csv"])
 def indicators(df):
-    d = df.copy()
-    for c in ["open","high","low","close"]:
-        d[c] = pd.to_numeric(d[c], errors="coerce")
-    d = d.dropna(subset=["open","high","low","close"]).reset_index(drop=True)
-    if len(d) < 30:
-        raise ValueError("Envie pelo menos 30 velas válidas para calcular os indicadores.")
-    d["EMA 9"] = d.close.ewm(span=9, adjust=False).mean()
-    d["EMA 21"] = d.close.ewm(span=21, adjust=False).mean()
-    delta = d.close.diff()
-    gain = delta.clip(lower=0).ewm(alpha=1/14, adjust=False).mean()
-    loss = (-delta.clip(upper=0)).ewm(alpha=1/14, adjust=False).mean()
-    rs = gain / loss.replace(0, np.nan)
-    d["RSI 14"] = (100 - 100/(1+rs)).fillna(50)
-    fast = d.close.ewm(span=12, adjust=False).mean()
-    slow = d.close.ewm(span=26, adjust=False).mean()
-    d["MACD"] = fast - slow
-    d["Sinal MACD"] = d["MACD"].ewm(span=9, adjust=False).mean()
-    mid = d.close.rolling(20).mean()
-    std = d.close.rolling(20).std()
-    d["Banda superior"] = mid + 2*std
-    d["Banda inferior"] = mid - 2*std
+    d=df.copy()
+    for c in ["open","high","low","close"]: d[c]=pd.to_numeric(d[c],errors="coerce")
+    d=d.dropna(subset=["open","high","low","close"]).reset_index(drop=True)
+    if len(d)<30: raise ValueError("Envie pelo menos 30 velas válidas.")
+    d["EMA 9"]=d.close.ewm(span=9,adjust=False).mean(); d["EMA 21"]=d.close.ewm(span=21,adjust=False).mean()
+    delta=d.close.diff(); gain=delta.clip(lower=0).ewm(alpha=1/14,adjust=False).mean(); loss=(-delta.clip(upper=0)).ewm(alpha=1/14,adjust=False).mean()
+    d["RSI 14"]=(100-100/(1+gain/loss.replace(0,np.nan))).fillna(50)
+    fast=d.close.ewm(span=12,adjust=False).mean(); slow=d.close.ewm(span=26,adjust=False).mean()
+    d["MACD"]=fast-slow; d["Sinal MACD"]=d.MACD.ewm(span=9,adjust=False).mean()
+    mid=d.close.rolling(20).mean(); sd=d.close.rolling(20).std()
+    d["Banda superior"]=mid+2*sd; d["Banda inferior"]=mid-2*sd
     return d
-
 if uploaded:
     try:
-        raw = pd.read_csv(uploaded)
-        raw.columns = [str(c).strip().lower() for c in raw.columns]
-        missing = [c for c in ["open","high","low","close"] if c not in raw.columns]
-        if missing:
-            st.error("Colunas ausentes: " + ", ".join(missing) + ". O CSV precisa ter open, high, low e close.")
+        raw=pd.read_csv(uploaded); raw.columns=[str(c).strip().lower() for c in raw.columns]
+        missing=[c for c in ["open","high","low","close"] if c not in raw.columns]
+        if missing: st.error("Colunas ausentes: "+", ".join(missing))
         else:
-            d = indicators(raw)
-            st.success(f"{len(d)} velas carregadas para {asset} ({timeframe}).")
-            last = d.iloc[-1]
-            prev = d.iloc[-2]
-            score = 0
-            score += 1 if last["EMA 9"] > last["EMA 21"] else -1
-            score += 1 if last["MACD"] > last["Sinal MACD"] else -1
-            score += 1 if last["RSI 14"] > 50 else -1
-            score += 1 if last.close > prev.close else -1
-            if score >= 3:
-                signal, color, explanation = "VIÉS DE ALTA", "green", "A maioria dos critérios técnicos selecionados aponta alta."
-            elif score <= -3:
-                signal, color, explanation = "VIÉS DE BAIXA", "red", "A maioria dos critérios técnicos selecionados aponta baixa."
-            else:
-                signal, color, explanation = "SEM CONFLUÊNCIA", "orange", "Os critérios estão mistos. Aguardar confirmação pode ser mais prudente."
-            st.subheader("2. Resultado da análise técnica")
-            a,b,c,dcol = st.columns(4)
-            a.metric("Último fechamento", f"{last.close:.5f}")
-            b.metric("RSI (14)", f"{last['RSI 14']:.1f}")
-            c.metric("EMA 9", f"{last['EMA 9']:.5f}")
-            dcol.metric("EMA 21", f"{last['EMA 21']:.5f}")
-            st.markdown(f"### :{color}[{signal}]")
-            st.write(explanation)
-            st.caption(f"Pontuação heurística: {score:+d}/4. Isto é uma regra simples, não um modelo preditivo nem uma probabilidade de acerto.")
-            fig = go.Figure()
-            x = d.index
-            fig.add_trace(go.Candlestick(x=x, open=d.open, high=d.high, low=d.low, close=d.close, name="Preço"))
-            fig.add_trace(go.Scatter(x=x, y=d["EMA 9"], name="EMA 9"))
-            fig.add_trace(go.Scatter(x=x, y=d["EMA 21"], name="EMA 21"))
-            fig.add_trace(go.Scatter(x=x, y=d["Banda superior"], name="Bollinger superior", line=dict(dash="dot")))
-            fig.add_trace(go.Scatter(x=x, y=d["Banda inferior"], name="Bollinger inferior", line=dict(dash="dot")))
-            fig.update_layout(template="plotly_dark", height=560, xaxis_rangeslider_visible=False, title=f"{asset} • {timeframe}")
-            st.plotly_chart(fig, use_container_width=True)
-            st.subheader("3. Histórico recente de indicadores")
-            st.dataframe(d[["open","high","low","close","EMA 9","EMA 21","RSI 14","MACD","Sinal MACD"]].tail(15), use_container_width=True)
-            st.download_button("Baixar análise em CSV", d.to_csv(index=False).encode("utf-8"), "analise_ai_trader_pro.csv", "text/csv")
-    except Exception as e:
-        st.error(f"Não foi possível analisar o arquivo: {e}")
-else:
-    st.info("Para começar, carregue um arquivo CSV exportado com pelo menos 30 velas. A análise só será exibida depois que dados reais forem enviados.")
-    st.markdown("**Formato esperado do CSV**")
-    st.code("open,high,low,close\n1.0820,1.0830,1.0815,1.0825\n...", language="csv")
-
-st.markdown("---")
-st.caption("AI TRADER PRO • Projeto independente. Não afiliado à Bullex, OpenAI ou qualquer corretora. Resultados passados não garantem resultados futuros.")
+            d=indicators(raw); last,prev=d.iloc[-1],d.iloc[-2]
+            score=sum([1 if last["EMA 9"]>last["EMA 21"] else -1,1 if last.MACD>last["Sinal MACD"] else -1,1 if last["RSI 14"]>50 else -1,1 if last.close>prev.close else -1])
+            signal="POSSÍVEL ALTA" if score>=3 else "POSSÍVEL BAIXA" if score<=-3 else "AGUARDAR"
+            st.success(f"{len(d)} velas carregadas • {asset} • {timeframe}")
+            a,b,c,e=st.columns(4); a.metric("Fechamento",f"{last.close:.5f}"); b.metric("RSI",f"{last['RSI 14']:.1f}"); c.metric("EMA 9",f"{last['EMA 9']:.5f}"); e.metric("EMA 21",f"{last['EMA 21']:.5f}")
+            st.subheader(signal); st.caption(f"Pontuação técnica {score:+d}/4; não é probabilidade de acerto.")
+            fig=go.Figure(); fig.add_trace(go.Candlestick(x=d.index,open=d.open,high=d.high,low=d.low,close=d.close)); fig.add_trace(go.Scatter(x=d.index,y=d["EMA 9"],name="EMA 9")); fig.add_trace(go.Scatter(x=d.index,y=d["EMA 21"],name="EMA 21"))
+            fig.update_layout(template="plotly_dark",height=520,xaxis_rangeslider_visible=False); st.plotly_chart(fig,use_container_width=True)
+            st.dataframe(d.tail(15),use_container_width=True)
+    except Exception as e: st.error(f"Erro ao analisar CSV: {e}")
+else: st.info("Carregue um CSV com pelo menos 30 velas. O sistema ainda não recebe cotações ao vivo.")
+st.caption("AI TRADER PRO • Acesso sujeito à aprovação. Resultados passados não garantem resultados futuros.")
