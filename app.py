@@ -3,6 +3,7 @@ import math
 import time
 import re
 import secrets
+from concurrent.futures import ThreadPoolExecutor
 from io import BytesIO
 from datetime import datetime
 from zoneinfo import ZoneInfo
@@ -145,7 +146,7 @@ if not user:
                         create_client(URL,ANON).auth.sign_up({"email":email2.strip(),"password":p1})
                         st.success("Solicitação recebida. Confirme seu e-mail, se solicitado, e aguarde a aprovação.")
                     except Exception: st.error("Não foi possível concluir o cadastro.")
-        st.caption("Acesso sujeito à aprovação. Sem conexão com corretoras. • Versão 4.4")
+        st.caption("Acesso sujeito à aprovação. Sem conexão com corretoras. • Versão 4.5")
     st.stop()
 
 email=(getattr(user,"email","") or "").lower()
@@ -184,7 +185,7 @@ with st.sidebar:
     with st.expander("Minha conta"):
         st.write(email)
         st.button("Sair",on_click=logout,width="stretch")
-    st.caption("V.E.R.A IA · Versão 4.4")
+    st.caption("V.E.R.A IA · Versão 4.5")
 
 def chart(d, title, compact=False, target_zone=None, forming=None, minutes=None,
           terminal=False, overlays=True, closing_at=None, chart_key=None, forming_sampled=False):
@@ -335,21 +336,23 @@ def timely_signal(target, now, observed_opening, seconds=ENTRY_WINDOW_SECONDS):
             and 0 <= (now-target).total_seconds() <= seconds)
 
 def registered_signal_markers(history, source, symbol, minutes, bar_times):
-    """Only draw alerts actually issued in this session, on received candles."""
+    """Timely alerts in color; observed late readings in gray, never backfilled."""
     marks=[]
     for key, record in history.items():
         if key[:3]!=(source,symbol,minutes) or len(key)!=4: continue
         target=key[3]
         entry=record.get("Aviso de abertura UTC")
+        observed=record.get("Leitura observada UTC",entry)
         direction=record.get("Leitura")
-        if direction not in ("CALL","PUT") or entry is None: continue
-        if not timely_signal(target,entry,target): continue
+        if direction not in ("CALL","PUT") or observed is None: continue
+        if not target<=observed<target+pd.Timedelta(minutes=minutes): continue
+        timely=entry is not None and timely_signal(target,entry,target)
         stamp=int(pd.Timestamp(target).timestamp())
         if stamp not in bar_times: continue
         marks.append({"time":stamp,"position":"belowBar" if direction=="CALL" else "aboveBar",
-                      "color":"#00e69b" if direction=="CALL" else "#ff5964",
+                      "color":("#00e69b" if direction=="CALL" else "#ff5964") if timely else "#9e91b0",
                       "shape":"arrowUp" if direction=="CALL" else "arrowDown",
-                      "text":direction})
+                      "text":direction if timely else direction+" · leitura"})
     return sorted(marks,key=lambda m:m["time"])
 
 
@@ -414,7 +417,7 @@ if(window.LightweightCharts){
      title:indicator.name,crosshairMarkerVisible:false});
    series.setData(indicator.data);
  }
- // Only timely alerts recorded by the monitor; never backfill inferred signals.
+ // Registered opening alerts and clearly distinguished late readings only.
  candles.setMarkers(__MARKERS__);
  chart.timeScale().setVisibleLogicalRange({from:Math.max(0,data.length-48),to:data.length+4});
  document.getElementById('zoomIn').onclick=()=>chart.timeScale().applyOptions({barSpacing:Math.min(55,chart.timeScale().options().barSpacing*1.3)});
@@ -433,7 +436,7 @@ if(window.LightweightCharts){
    const status=document.createElement('span');
    status.style.cssText='font-size:11px;color:#f0c77a';
    document.getElementById('top').appendChild(status);
-   let connection=null,disposed=false,lastTickAt=0;
+   let connection=null,disposed=false,lastTickAt=0,lastStreamTickAt=0,retryTimer=null,retryMs=2000;
    const sym='__SYMBOL__'.replace('/','');
    const script=document.createElement('script');
    script.src='https://cdnjs.cloudflare.com/ajax/libs/microsoft-signalr/8.0.7/signalr.min.js';
@@ -448,11 +451,29 @@ if(window.LightweightCharts){
        const t=Math.floor(ts/1000/period)*period;
        if(t<last.time)return;
        const bar=t===last.time?{time:t,open:last.open,high:Math.max(last.high,price),low:Math.min(last.low,price),close:price}:{time:t,open:price,high:price,low:price,close:price};
-       try{candles.update(bar);Object.assign(last,bar);lastTickAt=Date.now();document.getElementById('price').textContent=price.toLocaleString('en-US',{maximumFractionDigits:8});status.textContent='● biquote ao vivo';status.style.color='#26c998'}catch(e){}
+       try{candles.update(bar);Object.assign(last,bar);lastTickAt=Date.now();lastStreamTickAt=lastTickAt;retryMs=2000;document.getElementById('price').textContent=price.toLocaleString('en-US',{maximumFractionDigits:8});status.textContent='● biquote ao vivo';status.style.color='#26c998'}catch(e){}
      });
-     connection.onreconnecting(()=>{status.textContent='Reconectando biquote…';status.style.color='#f0c77a'});
-     connection.onreconnected(async()=>{try{await connection.invoke('Subscribe',[sym])}catch(e){}});
-     try{await connection.start();await connection.invoke('Subscribe',[sym]);status.textContent='Conectado · aguardando preços'}catch(e){status.textContent='SignalR indisponível · consultando REST'}
+     function scheduleReconnect(){
+       if(disposed||retryTimer!==null)return;
+       retryTimer=setTimeout(()=>{retryTimer=null;startConnection()},retryMs);
+       retryMs=Math.min(30000,retryMs*2);
+     }
+     async function startConnection(){
+       if(disposed||connection.state!=='Disconnected')return;
+       try{
+         await connection.start();
+         if(disposed){await connection.stop();return;}
+         await connection.invoke('Subscribe',[sym]);
+         if(Date.now()-lastTickAt>6000)status.textContent='Conectado · aguardando preços';
+       }catch(e){
+         if(connection.state!=='Disconnected')await connection.stop().catch(()=>{});
+         scheduleReconnect();
+       }
+     }
+     connection.onreconnecting(()=>{if(Date.now()-lastTickAt>6000){status.textContent='Reconectando biquote…';status.style.color='#f0c77a'}});
+     connection.onreconnected(async()=>{try{await connection.invoke('Subscribe',[sym])}catch(e){await connection.stop().catch(()=>{});scheduleReconnect()}});
+     connection.onclose(()=>scheduleReconnect());
+     await startConnection();
    };
    script.onerror=()=>{status.textContent='SignalR indisponível · consultando REST'};
    document.head.appendChild(script);
@@ -460,10 +481,12 @@ if(window.LightweightCharts){
    // Only render provider-confirmed fresh quotes, never extrapolated candles.
    let restBusy=false;
    async function pollQuote(){
-     if(disposed||restBusy||lastTickAt&&Date.now()-lastTickAt<6000)return;
+     if(disposed||restBusy||lastStreamTickAt&&Date.now()-lastStreamTickAt<5000)return;
      restBusy=true;
+     const controller=new AbortController();
+     const timeout=setTimeout(()=>controller.abort(),4500);
      try{
-       const response=await fetch('https://biquote.io/api/'+encodeURIComponent(sym)+'?allowStale=false',{cache:'no-store'});
+       const response=await fetch('https://biquote.io/api/'+encodeURIComponent(sym)+'?allowStale=false',{cache:'no-store',signal:controller.signal});
        if(!response.ok)throw Error('HTTP '+response.status);
        const tick=await response.json();
        const price=Number(tick.mid),ts=Date.parse(tick.timestamp);
@@ -481,25 +504,26 @@ if(window.LightweightCharts){
      }catch(e){
        status.textContent='biquote sem transmissão · '+String(e.message||'falha de rede').slice(0,48);
        status.style.color='#f0c77a';
-     }finally{restBusy=false}
+     }finally{clearTimeout(timeout);restBusy=false}
    }
-   setInterval(pollQuote,1000);
+   setInterval(pollQuote,1500);
    setTimeout(pollQuote,100);
    setInterval(()=>{if(!disposed&&lastTickAt&&Date.now()-lastTickAt>15000){status.textContent='Sem preços recentes · aguardando';status.style.color='#f0c77a'}},3000);
-   window.addEventListener('pagehide',()=>{disposed=true;if(connection)connection.stop().catch(()=>{})});
+   window.addEventListener('pagehide',()=>{disposed=true;if(retryTimer!==null)clearTimeout(retryTimer);if(connection)connection.stop().catch(()=>{})});
  }
  // Kraken public OHLC WebSocket updates candles in-place, without Streamlit reruns.
  if(__KRAKEN__){
    const status=document.createElement('span');
    status.style.cssText='font-size:11px;color:#f0c77a';
    document.getElementById('top').appendChild(status);
-   let ws=null, retry=0, disposed=false;
+   let ws=null, retry=0, disposed=false,lastMessageAt=0,lastQuoteAt=0,reconnectTimer=null;
    function connect(){
      if(disposed)return;
      status.textContent='Conectando Kraken…';
      ws=new WebSocket('wss://ws.kraken.com/v2');
-     ws.onopen=()=>{retry=0;status.textContent='Conectado · aguardando preços';ws.send(JSON.stringify({method:'subscribe',params:{channel:'ohlc',symbol:['__SYMBOL__'],interval:__MINUTES__,snapshot:true}}));};
+     ws.onopen=()=>{lastMessageAt=Date.now();status.textContent='Conectado · aguardando preços';ws.send(JSON.stringify({method:'subscribe',params:{channel:'ohlc',symbol:['__SYMBOL__'],interval:__MINUTES__,snapshot:true}}));};
      ws.onmessage=event=>{
+       lastMessageAt=Date.now();
        let msg;try{msg=JSON.parse(event.data)}catch(e){return}
        if(msg.method==='subscribe'&&msg.success===false){status.textContent='Fluxo indisponível para este período';return}
        if(msg.channel!=='ohlc'||!Array.isArray(msg.data))return;
@@ -511,16 +535,26 @@ if(window.LightweightCharts){
          const bar={time:t,open:o,high:h,low:l,close:c};
          // Ignore updates older than the most recently rendered candle.
          if(t<last.time)continue;
-         try{candles.update(bar);Object.assign(last,bar);document.getElementById('price').textContent=c.toLocaleString('en-US',{maximumFractionDigits:8});status.textContent='● Kraken ao vivo';status.style.color='#26c998'}catch(e){}
+         try{candles.update(bar);Object.assign(last,bar);lastQuoteAt=Date.now();retry=0;document.getElementById('price').textContent=c.toLocaleString('en-US',{maximumFractionDigits:8});status.textContent='● Kraken ao vivo';status.style.color='#26c998'}catch(e){}
        }
      };
      ws.onerror=()=>{status.textContent='Conexão instável'};
-     ws.onclose=()=>{status.textContent='Reconectando…';if(!disposed)setTimeout(connect,Math.min(15000,1000*2**Math.min(retry++,4)))};
+     ws.onclose=()=>{
+       status.textContent='Reconectando Kraken…';
+       if(!disposed&&reconnectTimer===null)reconnectTimer=setTimeout(()=>{reconnectTimer=null;connect()},Math.min(30000,2000*2**Math.min(retry++,4)));
+     };
    }
    connect();
+   setInterval(()=>{
+     if(disposed)return;
+     if(ws&&ws.readyState===WebSocket.OPEN&&lastMessageAt&&Date.now()-lastMessageAt>40000)ws.close();
+     else if(ws&&ws.readyState===WebSocket.OPEN&&lastQuoteAt&&Date.now()-lastQuoteAt>15000){
+       status.textContent='Conectado · aguardando nova cotação';status.style.color='#f0c77a';
+     }
+   },5000);
    // Keep the graph mounted across ordinary Streamlit refresh cycles.
    // Price movements come from the exchange stream; never animate fake candles.
-   window.addEventListener('pagehide',()=>{disposed=true;if(ws)ws.close()});
+   window.addEventListener('pagehide',()=>{disposed=true;if(reconnectTimer!==null)clearTimeout(reconnectTimer);if(ws)ws.close()});
  }
  new ResizeObserver(()=>chart.resize(root.clientWidth,root.clientHeight)).observe(root);
 }else{document.getElementById('clock').textContent='Biblioteca do gráfico indisponível.'}
@@ -560,7 +594,7 @@ def detail(d,symbol, minutes, active=True, historic=False, compact=False, live_d
         else:
             draw_analysis_chart()
         if simple:
-            st.caption("↑ CALL / ↓ PUT: avisos técnicos registrados nos primeiros 10 s de uma vela recebida. Sem setas retroativas. Arraste para navegar · role para ampliar.")
+            st.caption("Setas verdes/vermelhas: aviso de abertura; cinza: leitura técnica recebida durante a vela, sem aviso de entrada. Nenhuma seta é retroativa.")
             st.caption("Transmissão não mede o atraso da corretora. Indicadores usam velas fechadas da consulta; não há garantia de entrada ou execução. Opções binárias têm alto risco.")
         if target_zone is not None: st.caption("Área colorida: intervalo da vela-alvo. A vela em formação, quando disponível, usa dados recebidos da fonte.")
         with st.expander("Indicadores e detalhes técnicos"):
@@ -577,6 +611,88 @@ def detail(d,symbol, minutes, active=True, historic=False, compact=False, live_d
             h,n=historical_check(d,minutes)
             st.caption(f"Verificação ilustrativa neste histórico: {h}/{n} leituras coincidiram com a direção da vela seguinte (empates e lacunas de horário excluídos quando há datas). Não é validação fora da amostra." if n else "Histórico insuficiente para verificar leituras passadas.")
             st.download_button("Baixar indicadores CSV",d.to_csv(index=False).encode("utf-8"),"analise_vera_ia.csv","text/csv")
+
+def fetch_public_snapshot(source, symbol, minutes):
+    """Worker only: no Streamlit calls, credentials or private session data."""
+    requested_at=pd.Timestamp.now(tz="UTC")
+    try:
+        raw=market_snapshot(fetch_market(symbol,minutes,source),minutes,requested_at,last_is_forming=True)
+        return raw,indicators(raw["closed"]),None
+    except ValueError as exc:
+        return None,None,str(exc)
+    except Exception:
+        return None,None,"Fonte temporariamente indisponível."
+
+
+@st.cache_resource(show_spinner=False)
+def public_market_pool():
+    # Bound network concurrency across sessions. A slow asset never blocks
+    # chart rendering or the confirmation of another asset's opening candle.
+    return ThreadPoolExecutor(max_workers=6,thread_name_prefix="vera-public")
+
+
+def refresh_public_snapshot(snapshot, signature, symbols, source, minutes, now, auto, manual,
+                            preferred, last_raw, pool):
+    """Schedule/collect independent requests without waiting on their futures."""
+    same=bool(snapshot and snapshot["signature"]==signature and "public_jobs" in snapshot)
+    if not same:
+        if snapshot:
+            for job in snapshot.get("public_jobs",{}).values(): job.cancel()
+        entries={}
+        calculations={}
+        for symbol in symbols:
+            raw=last_raw.get((source,symbol,minutes))
+            if raw is not None:
+                try: calculations[symbol]=(indicators(raw["closed"]),None)
+                except ValueError as exc: calculations[symbol]=(None,str(exc))
+            entries[symbol]=(symbol,raw,None,"Carregando cotação")
+        snapshot={"signature":signature,"checked_at":now,"entries":entries,
+                  "calculations":calculations,"public_jobs":{},"attempts":{}}
+    jobs=snapshot["public_jobs"]
+    entries=snapshot["entries"]
+    calculations=snapshot["calculations"]
+    attempts=snapshot["attempts"]
+    for symbol,job in list(jobs.items()):
+        if not job.done(): continue
+        del jobs[symbol]
+        try: raw,d,error=job.result()
+        except Exception: raw,d,error=None,None,"Fonte temporariamente indisponível."
+        if raw is not None and d is not None and not error:
+            last_raw[(source,symbol,minutes)]=raw
+            if len(last_raw)>120: del last_raw[next(iter(last_raw))]
+            entries[symbol]=(symbol,raw,None,None)
+            calculations[symbol]=(d,None)
+        else:
+            previous=entries[symbol][1]
+            # Retain the last actual chart on error, but disable new alerts.
+            entries[symbol]=(symbol,previous,None,error or "Fonte indisponível") if previous is not None else (symbol,None,error or "Fonte indisponível",None)
+    bucket=now.floor(f"{minutes}min")
+    seconds=(now-bucket).total_seconds()
+    ordered=sorted(symbols,key=lambda symbol:symbol!=preferred)
+    for symbol in ordered:
+        if symbol in jobs: continue
+        last=attempts.get(symbol)
+        raw=entries[symbol][1]
+        current=(raw is not None and not raw["closed"].empty and raw["closed"].datetime.iloc[-1]+pd.Timedelta(minutes=minutes)==bucket)
+        has_forming=raw is not None and forming_candle(raw["forming"],minutes,raw["observed_at"],now) is not None
+        due=last is None or manual
+        retry=False
+        if auto and last is not None:
+            age=(now-last["at"]).total_seconds()
+            new_bucket=last["bucket"]!=bucket
+            failed=entries[symbol][2] is not None or entries[symbol][3] is not None
+            # A single extra request if the first opening snapshot arrived
+            # before the provider finalized/published the new candle.
+            retry=(not new_bucket and not last["retry"] and 3<=seconds<=8 and age>=3
+                   and (not current or not has_forming))
+            due=due or new_bucket or age>=60 or (failed and age>=20) or retry
+        if due:
+            jobs[symbol]=pool.submit(fetch_public_snapshot,source,symbol,minutes)
+            attempts[symbol]={"at":now,"bucket":bucket,"retry":retry or bool(last and last["bucket"]==bucket and last["retry"])}
+    snapshot["fetched"]=[entries[symbol] for symbol in symbols]
+    snapshot["checked_at"]=now
+    return snapshot
+
 
 @st.cache_data(ttl=12,max_entries=60,show_spinner=False)
 def kraken_cached(symbol,minutes,bar_bucket=None):
@@ -776,7 +892,7 @@ if page=="Monitor de mercado":
         if "monitor_last_raw" not in st.session_state:
             st.session_state.monitor_last_raw={}
         last_raw=st.session_state.monitor_last_raw
-        signature=(source,minutes,tuple(symbols),"v43")
+        signature=(source,minutes,tuple(symbols),"v45")
         snapshot=st.session_state.get("monitor_snapshot")
         # Faster chart rendering must not increase REST requests or quota.
         cycle_now=pd.Timestamp.now(tz="UTC")
@@ -790,7 +906,10 @@ if page=="Monitor de mercado":
                 due=due or bucket!=checked.floor(f"{minutes}min")
             elif len(symbols)==1 and (cycle_now-checked).total_seconds()>=55:
                 due=due or bucket!=checked.floor(f"{minutes}min")
-        if due:
+        if source in ("Kraken","biquote"):
+            snapshot=refresh_public_snapshot(snapshot,signature,symbols,source,minutes,cycle_now,auto,manual,st.session_state.get(chart_selection_key),last_raw,public_market_pool())
+            st.session_state.monitor_snapshot=snapshot
+        elif due:
             fetched=[]
             with st.spinner("Consultando a fonte de mercado..."):
                 for symbol in symbols:
@@ -838,7 +957,13 @@ if page=="Monitor de mercado":
                         saved={"key":qkey,"quote":quote,"time":qtime,"error":qerror}
                         st.session_state.monitor_quote_v41=saved
                     quote_view=saved
-        # All network requests finish before deciding whether any reading is still current.
+        # Keep subscriptions warm before the opening boundary. Public REST
+        # workers are independent and may complete on different refreshes.
+        stream_views={}
+        if auto and source!="biquote":
+            feed_live=live_feed(source,DATA_KEY if source=="Twelve Data" else "")
+            for symbol in symbols:
+                stream_views[symbol]=feed_live.read(symbol,minutes)
         now=pd.Timestamp.now(tz="UTC")
         for symbol,raw,err,queued in snapshot["fetched"]:
             if queued: waiting+=1
@@ -865,21 +990,25 @@ if page=="Monitor de mercado":
                 if direction!="AGUARDAR" and not timing: direction="AGUARDAR"
                 # Mark only a real target candle, using the same confirmed reading.
                 if direction in ("CALL","PUT") and record and not queued:
-                    if record.get("Aviso de abertura UTC") is None and 0 <= (reading_now-target).total_seconds() <= ENTRY_WINDOW_SECONDS:
+                    if record.get("Leitura observada UTC") is None or (record.get("Aviso de abertura UTC") is None and 0 <= (reading_now-target).total_seconds() <= ENTRY_WINDOW_SECONDS):
                         candidate=forming_candle(raw["forming"],minutes,raw["observed_at"],reading_now)
                         if quote_view and quote_view["key"]==(symbol,minutes):
                             quoted=forming_candle(quote_view["quote"],minutes,quote_view["time"],reading_now)
                             if quoted is not None: candidate=quoted
                         if candidate is None and auto and source!="biquote":
-                            streamed,_=live_feed(source,DATA_KEY if source=="Twelve Data" else "").read(symbol,minutes)
+                            streamed,_=stream_views.get(symbol,(None,"indisponível"))
                             if streamed is not None and streamed.opening==target:
                                 candidate=streamed.frame()
                         actual_opening=candidate.datetime.iloc[-1] if candidate is not None else None
-                        if timely_signal(target,reading_now,actual_opening):
-                            opening_bars[symbol]=candidate
-                            record["Aviso de abertura UTC"]=reading_now
-                            record["_opening_bar"]=candidate.iloc[-1][["datetime","open","high","low","close"]].to_dict()
-                            new_readings.append((symbol,direction))
+                        if actual_opening==target and target<=reading_now<expiry:
+                            if record.get("Leitura observada UTC") is None:
+                                record["Leitura observada UTC"]=reading_now
+                                record["_observed_bar"]=candidate.iloc[-1][["datetime","open","high","low","close"]].to_dict()
+                            if record.get("Aviso de abertura UTC") is None and timely_signal(target,reading_now,actual_opening):
+                                opening_bars[symbol]=candidate
+                                record["Aviso de abertura UTC"]=reading_now
+                                record["_opening_bar"]=candidate.iloc[-1][["datetime","open","high","low","close"]].to_dict()
+                                new_readings.append((symbol,direction))
                     if record.get("Aviso de abertura UTC") is not None:
                         opening_signals[symbol]=record["Aviso de abertura UTC"]
                 state="Dados recentes da fonte" if active else "Vela desatualizada / aguarde nova consulta"
@@ -992,7 +1121,7 @@ tick();setInterval(tick,250);
             live_state="desligado"
             partial_sampled=False
             if auto and source!="biquote":
-                live_bar,live_state=live_feed(source,DATA_KEY if source=="Twelve Data" else "").read(selected,minutes)
+                live_bar,live_state=stream_views.get(selected,(None,"indisponível"))
                 if live_bar is not None and live_bar.opening>d.datetime.iloc[-1]:
                     # Actual stream OHLC on Kraken. Twelve Data is measured
                     # from received ticks, never a fabricated full exchange bar.
@@ -1019,17 +1148,17 @@ tick();setInterval(tick,250);
             if partial is None and expiry is not None:
                 target=expiry-pd.Timedelta(minutes=minutes)
                 entry_record=history.get((source,selected,minutes,target),{})
-                sample=entry_record.get("_opening_bar")
+                sample=entry_record.get("_opening_bar") or entry_record.get("_observed_bar")
                 if sample and target <= pd.Timestamp.now(tz="UTC") < expiry and sample["datetime"]==target:
                     partial=pd.DataFrame([sample])
-                    partial_time=entry_record["Aviso de abertura UTC"]
+                    partial_time=entry_record.get("Aviso de abertura UTC") or entry_record.get("Leitura observada UTC")
                     partial_sampled=True
                     opening_sample=True
             with price_slot:
                 if partial is not None:
-                    st.metric("Amostra de abertura registrada" if opening_sample else "Último preço recebido · vela em formação",f"{partial.close.iloc[-1]:.8g}")
+                    st.metric("Amostra registrada" if opening_sample else "Último preço recebido · vela em formação",f"{partial.close.iloc[-1]:.8g}")
                     if opening_sample:
-                        st.caption("Cotação da abertura preservada; aguardando preço mais recente.")
+                        st.caption("Última amostra preservada; aguardando preço mais recente.")
                     elif live_bar is not None:
                         age=max(0.,(pd.Timestamp.now(tz="UTC")-live_bar.received_at).total_seconds())
                         st.caption(f"● Transmissão ativa · dado recebido há {age:.1f} s.")
@@ -1043,9 +1172,23 @@ tick();setInterval(tick,250);
                 if observed is not None and partial is None:
                     st.caption("Histórico: "+observed.tz_convert(BRASIL).strftime("%H:%M:%S"))
             closing_at=partial.datetime.iloc[-1]+pd.Timedelta(minutes=minutes) if partial is not None else expiry if active else None
+            chart_partial=partial
+            if auto and source in ("Kraken","biquote"):
+                # The browser stream updates OHLC in place. Do not rewrite its
+                # iframe on every server price tick; use the last actual REST
+                # snapshot and any registered signal sample as a stable seed.
+                chart_partial=forming_candle(chosen[1]["forming"],minutes,observed,observed) if chosen and chosen[1] is not None else None
+                if expiry is not None:
+                    target=expiry-pd.Timedelta(minutes=minutes)
+                    rec=history.get((source,selected,minutes,target),{})
+                    seed=rec.get("_opening_bar") or rec.get("_observed_bar")
+                    if seed and (chart_partial is None or chart_partial.datetime.iloc[-1]<seed["datetime"]):
+                        chart_partial=pd.DataFrame([seed])
+                if chart_partial is not None and chart_partial.datetime.iloc[-1]<=d.datetime.iloc[-1]:
+                    chart_partial=None
             chart_column,alerts_column=st.columns([5.5,1.1],gap="small",vertical_alignment="top")
             with chart_column:
-                detail(d,selected,minutes,active,compact=compact,live_direction=direction,target_zone=zone,simple=True,forming=partial,
+                detail(d,selected,minutes,active,compact=compact,live_direction=direction,target_zone=zone,simple=True,forming=chart_partial,
                        closing_at=closing_at,chart_key=f"terminal_{source}_{selected}_{minutes}_{compact}",overlays=overlays,source=source,forming_sampled=partial_sampled,signal_history=history,auto=auto)
             with alerts_column:
                 st.markdown("**🔔 Outros ativos**")
