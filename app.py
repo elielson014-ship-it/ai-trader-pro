@@ -440,7 +440,7 @@ if page=="Monitor de mercado":
         st.info("Escolha pelo menos um ativo para analisar.")
         st.stop()
     streaming_allowed=auto and (source=="Kraken" or any(s in TWELVE_TRIAL for s in symbols))
-    @st.fragment(run_every=1 if streaming_allowed else 15)
+    @st.fragment(run_every=3 if streaming_allowed else 15)
     def monitor():
         # Keep the prior bounded permission recheck interval even with faster chart repaint.
         auth_key=(str(user.id),source)
@@ -607,7 +607,22 @@ if page=="Monitor de mercado":
                         st.caption(str(row["Dados"]))
                     if expiry is not None and active:
                         remaining=max(0,int((expiry-now).total_seconds()))
-                        st.caption(f"Fecha {expiry.tz_convert(BRASIL).strftime('%H:%M:%S')} · {remaining//60:02d}:{remaining%60:02d} restantes.")
+                        # Browser-side countdown keeps ticking independently of Streamlit chart rerenders.
+                        import streamlit.components.v1 as components
+                        expiry_ms=int(expiry.timestamp()*1000)
+                        close_label=expiry.tz_convert(BRASIL).strftime("%H:%M:%S")
+                        components.html(f"""<div id="vera-clock" style="font:13px system-ui;color:#a8bdd4">Fecha {close_label} · calculando...</div>
+<script>
+const end={expiry_ms};
+const label={JSON.stringify(close_label)};
+function tick(){{
+  const seconds=Math.max(0,Math.ceil((end-Date.now())/1000));
+  const mm=String(Math.floor(seconds/60)).padStart(2,'0');
+  const ss=String(seconds%60).padStart(2,'0');
+  document.getElementById('vera-clock').textContent='Fecha '+label+' · '+mm+':'+ss+' restantes';
+}}
+tick();setInterval(tick,250);
+</script>""",height=27,scrolling=False)
             zone=(expiry-pd.Timedelta(minutes=minutes),expiry,direction) if active and direction in ("CALL","PUT") else None
             # A partial is only visual. Never feed quote OHLC into d, score or history.
             chosen=next((record for record in snapshot["fetched"] if record[0]==selected),None)
