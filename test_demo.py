@@ -40,6 +40,16 @@ class DemoTest(unittest.TestCase):
         r['cursor']=len(r['data'])
         with self.assertRaises(ValueError): register_choice(r,'PUT',100)
         advance(r)
+    def test_qualified_level_signal_still_has_pause(self):
+        history={}
+        t=pd.Timestamp("2026-12-17T20:05:00Z")
+        step=pd.Timedelta(minutes=5)
+        d=pd.DataFrame({"datetime":[t-step],"open":[1.0],"close":[1.1]})
+        self.assertTrue(monitor_observe(history,"Kraken","BTC/USD",5,d,1,t,qualified=True))
+        self.assertEqual(history[("Kraken","BTC/USD",5,t)]["Regra"],"5.0")
+        d["datetime"]=t
+        self.assertFalse(monitor_observe(history,"Kraken","BTC/USD",5,d,-1,t+step,qualified=True))
+        self.assertEqual(history[("Kraken","BTC/USD",5,t)]["Avaliação"],"Acerto")
     def test_monitor_exact_candle(self):
         hist={}
         now=pd.Timestamp('2026-12-17T20:05:03Z')
@@ -86,3 +96,4 @@ class DemoTest(unittest.TestCase):
         self.assertEqual(alert_wav()[:4],b'RIFF')
 
 if __name__=='__main__': unittest.main()
+
