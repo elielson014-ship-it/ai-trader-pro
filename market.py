@@ -265,6 +265,7 @@ def indicators(df):
     c=d.close
     d["EMA 9"]=c.ewm(span=9,adjust=False).mean()
     d["EMA 21"]=c.ewm(span=21,adjust=False).mean()
+    d["EMA 50"]=c.ewm(span=50,adjust=False,min_periods=50).mean()
     delta=c.diff()
     gain=delta.clip(lower=0).ewm(alpha=1/14,adjust=False,min_periods=14).mean()
     loss=(-delta.clip(upper=0)).ewm(alpha=1/14,adjust=False,min_periods=14).mean()
@@ -432,20 +433,95 @@ def strong_confluence(votes,direction):
     return sign!=0 and votes.get(TRIGGER_BREAKOUT)==sign and votes.get(TRIGGER_CROSS)==sign
 
 
-def assessment(d):
+def trend_direction(d):
+    """Established EMA21/50 trend, not a trend created by the signal candle.
+
+    The previous closed EMA50 must have moved in the same direction over
+    three candles, with at least 50 candles to initialize the slow EMA.
+    The candidate must also close on the corresponding side of the slow EMA.
+    """
+    c=d.close
+    slow=d["EMA 50"] if "EMA 50" in d.columns else c.ewm(span=50,adjust=False,min_periods=50).mean()
+    mid=d["EMA 21"]
+    warm=np.arange(len(d))>=53
+    rising=(slow.shift(1)>slow.shift(2))&(slow.shift(2)>slow.shift(3))&(slow.shift(3)>slow.shift(4))
+    falling=(slow.shift(1)<slow.shift(2))&(slow.shift(2)<slow.shift(3))&(slow.shift(3)<slow.shift(4))
+    up=warm&(mid.shift(1)>slow.shift(1))&rising&(c>slow)
+    down=warm&(mid.shift(1)<slow.shift(1))&falling&(c<slow)
+    return pd.Series(np.select([up,down],[1,-1],default=0),index=d.index)
+
+
+def candle_patterns(d, minutes=None):
+    """Directional, completed candle patterns, never a forming candle.
+
+    These are explicit heuristics for the monitor, not a model of accuracy.
+    Multi-candle patterns require contiguous candles if a timeframe is known.
+    """
+    o,c,h,l=d.open,d.close,d.high,d.low
+    span=h-l
+    body=c-o
+    absbody=body.abs()
+    upper=h-d[["open","close"]].max(axis=1)
+    lower=d[["open","close"]].min(axis=1)-l
+    valid=(span>0)&(upper>=0)&(lower>=0)
+    adjacent=pd.Series(True,index=d.index)
+    if minutes is not None and "datetime" in d.columns:
+        adjacent=d.datetime.diff().eq(pd.Timedelta(minutes=minutes))
+    three_adjacent=adjacent&adjacent.shift(1,fill_value=False)
+    prev_body=body.shift(1)
+    engulf_up=valid&adjacent&(prev_body<0)&(body>0)&(o<=c.shift(1))&(c>=o.shift(1))&((o<c.shift(1))|(c>o.shift(1)))&(absbody>=.4*span)
+    engulf_down=valid&adjacent&(prev_body>0)&(body<0)&(o>=c.shift(1))&(c<=o.shift(1))&((o>c.shift(1))|(c<o.shift(1)))&(absbody>=.4*span)
+    # Pin bars use a directional body, not an ambiguous doji.
+    pin_body=valid&(absbody>=.1*span)&(absbody<=.33*span)
+    hammer=pin_body&(body>0)&(lower>=2*absbody)&(lower>=.5*span)&(upper<=.2*span)
+    shooting=pin_body&(body<0)&(upper>=2*absbody)&(upper>=.5*span)&(lower<=.2*span)
+    first_mid=(o.shift(2)+c.shift(2))/2
+    small_middle=(span.shift(1)>0)&(absbody.shift(1)<=.3*span.shift(1))
+    first_down=(body.shift(2)<0)&(absbody.shift(2)>=.5*span.shift(2))&(span.shift(2)>0)
+    first_up=(body.shift(2)>0)&(absbody.shift(2)>=.5*span.shift(2))&(span.shift(2)>0)
+    middle_top=d[["open","close"]].max(axis=1).shift(1)
+    middle_bottom=d[["open","close"]].min(axis=1).shift(1)
+    morning=valid&three_adjacent&first_down&small_middle&(middle_top<=first_mid)&(body>0)&(absbody>=.5*span)&(c>first_mid)&(c>middle_top)
+    evening=valid&three_adjacent&first_up&small_middle&(middle_bottom>=first_mid)&(body<0)&(absbody>=.5*span)&(c<first_mid)&(c<middle_bottom)
+    impulse_up=valid&(body>0)&(absbody>=.7*span)&(upper<=.15*span)
+    impulse_down=valid&(body<0)&(absbody>=.7*span)&(lower<=.15*span)
+    up=engulf_up|hammer|morning|impulse_up
+    down=engulf_down|shooting|evening|impulse_down
+    signs=pd.Series(np.select([up&~down,down&~up],[1,-1],default=0),index=d.index)
+    names=pd.Series(np.select(
+        [engulf_up,engulf_down,hammer,shooting,morning,evening,impulse_up,impulse_down],
+        ["Engolfo de alta","Engolfo de baixa","Martelo","Estrela cadente","Estrela da manhã","Estrela da noite","Vela de impulso de alta","Vela de impulso de baixa"],default="Sem padrão confirmado"),index=d.index)
+    names=names.where(signs.ne(0),"Sem padrão confirmado")
+    return pd.DataFrame({"direction":signs,"name":names},index=d.index)
+
+
+def _evaluate_rules(d,minutes=None):
     checks,blocked=_confluence_checks(d)
     scores,ready=confluence_scores(checks,blocked)
+    trend=trend_direction(d)
+    patterns=candle_patterns(d,minutes)
+    sign=np.sign(scores)
+    # All trigger paths share the same mandatory confirmation filters.
+    ready &= (sign!=0)&(trend==sign)&(patterns["direction"]==sign)
+    return checks,scores,ready,trend,patterns
+
+
+def assessment(d,minutes=None,*,with_confirmation=False):
+    checks,scores,ready,trend,patterns=_evaluate_rules(d,minutes)
     score=int(scores.iloc[-1])
     label="AGUARDAR"
     if bool(ready.iloc[-1]):
         label="VIÉS DE ALTA" if score>0 else "VIÉS DE BAIXA"
-    return label,score,{name:int(value) for name,value in checks.iloc[-1].items()}
+    result=(label,score,{name:int(value) for name,value in checks.iloc[-1].items()})
+    if with_confirmation:
+        trend_name={1:"Alta",-1:"Baixa",0:"Indefinida"}[int(trend.iloc[-1])]
+        return (*result,{"Tendência":trend_name,"Padrão de candle":str(patterns["name"].iloc[-1])})
+    return result
 
 
 def historical_check(d, minutes=None):
-    # Use the same rule as the live monitor, with no future-candle information.
-    checks,blocked=_confluence_checks(d)
-    score,trigger_ready=confluence_scores(checks,blocked)
+    # Live, replay and historical analysis share trend/pattern restrictions.
+    _,score,trigger_ready,_,_=_evaluate_rules(d,minutes)
     next_move=np.sign(d.close.shift(-1)-d.open.shift(-1))
     # Cooldown is applied before judging outcomes, including ties.
     eligible=trigger_ready&next_move.notna()&(np.arange(len(d))>=34)
