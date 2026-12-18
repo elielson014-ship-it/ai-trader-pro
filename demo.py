@@ -5,12 +5,11 @@ import wave
 import numpy as np
 import pandas as pd
 from market import assessment, indicators, normalize
-from alerting import MIN_CONFLUENCE
+from alerting import MIN_CONFLUENCE, CURRENT_RULE
 
 INITIAL_BALANCE = 10000
 PAYOUT = Decimal('0.80')  # Illustrative, not a broker's quote.
 WARMUP = 50
-MAX_OBSERVATIONS = 1500
 
 
 def synthetic_candles(symbol, minutes, seed, count=220):
@@ -90,7 +89,7 @@ def rate(rows, field='Avaliação'):
     return hits, hits + misses
 
 
-def monitor_observe(history, source, symbol, minutes, candles, score, now):
+def monitor_observe(history, source, symbol, minutes, candles, score, now, changed=None, qualified=None):
     """Evaluate only exact subsequent closed candle; do not backfill predictions."""
     if candles.empty:
         return False
@@ -99,19 +98,22 @@ def monitor_observe(history, source, symbol, minutes, candles, score, now):
     matching = (source, symbol, minutes)
     closed = {row.datetime: row for row in candles.itertuples()}
     for key, item in history.items():
-        if key[:3] != matching or item['Avaliação'] != 'Pendente':
+        if key[:3] != matching or item['Avaliação'] not in ('Pendente','Sem vela correspondente'):
             continue
         target = item['target']
         if target in closed and target + step <= now:
             actual = candle_direction({'open': closed[target].open, 'close': closed[target].close})
             item['Direção observada'] = actual
             item['Avaliação'] = 'Empate' if actual == 'EMPATE' else 'Acerto' if actual == item['Leitura'] else 'Erro'
-        elif latest > target:
+            if changed is not None: changed.add(key)
+        elif latest > target and item['Avaliação']=='Pendente':
             item['Avaliação'] = 'Sem vela correspondente'
+            if changed is not None: changed.add(key)
     target = latest + step
     key = (*matching, target)
     # If the target has already closed, don't issue a belated reading.
-    if abs(score) < MIN_CONFLUENCE or not target <= now < target + step or key in history:
+    allowed=abs(score)>=MIN_CONFLUENCE if qualified is None else bool(qualified) and score!=0
+    if not allowed or not target <= now < target + step or key in history:
         return False
     # One whole candle without another reading, independently for each source/asset/period.
     if (*matching, target - step) in history:
@@ -120,8 +122,8 @@ def monitor_observe(history, source, symbol, minutes, candles, score, now):
                     'target': target, 'Registro UTC': now, 'Vela avaliada UTC': target,
                     'Leitura': 'CALL' if score > 0 else 'PUT', 'Confluência': score,
                     'Direção observada': '—', 'Avaliação': 'Pendente'}
-    while len(history) > MAX_OBSERVATIONS:
-        del history[next(iter(history))]
+    if qualified is not None: history[key]["Regra"]=CURRENT_RULE
+    if changed is not None: changed.add(key)
     return True
 
 
@@ -138,3 +140,4 @@ def alert_wav(direction="MIXED"):
     with wave.open(output, 'wb') as w:
         w.setnchannels(1); w.setsampwidth(2); w.setframerate(sample_rate); w.writeframes(samples.tobytes())
     return output.getvalue()
+
