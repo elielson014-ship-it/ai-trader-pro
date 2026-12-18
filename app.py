@@ -263,7 +263,7 @@ def chart(d, title, compact=False, target_zone=None, forming=None, minutes=None,
         "responsive":True,
     })
 
-def broker_chart(d, symbol, minutes, forming=None):
+def broker_chart(d, symbol, minutes, forming=None, source=None):
     import json
     import streamlit.components.v1 as components
     bars=pd.concat([d.tail(90),forming] if forming is not None and not forming.empty else [d.tail(90)],ignore_index=True)
@@ -312,14 +312,47 @@ if(window.LightweightCharts){
  document.getElementById('zoomIn').onclick=()=>chart.timeScale().applyOptions({barSpacing:Math.min(55,chart.timeScale().options().barSpacing*1.3)});
  document.getElementById('zoomOut').onclick=()=>chart.timeScale().applyOptions({barSpacing:Math.max(3,chart.timeScale().options().barSpacing/1.3)});
  document.getElementById('reset').onclick=()=>chart.timeScale().scrollToRealTime();
+
+ // Kraken public OHLC WebSocket updates candles in-place, without Streamlit reruns.
+ if(__KRAKEN__){
+   const status=document.createElement('span');
+   status.style.cssText='font-size:11px;color:#f0c77a';
+   document.getElementById('top').appendChild(status);
+   let ws=null, retry=0, disposed=false;
+   function connect(){
+     if(disposed)return;
+     status.textContent='Conectando Kraken…';
+     ws=new WebSocket('wss://ws.kraken.com/v2');
+     ws.onopen=()=>{retry=0;ws.send(JSON.stringify({method:'subscribe',params:{channel:'ohlc',symbol:['__SYMBOL__'],interval:__MINUTES__,snapshot:true}}));};
+     ws.onmessage=event=>{
+       let msg;try{msg=JSON.parse(event.data)}catch(e){return}
+       if(msg.method==='subscribe'&&msg.success===false){status.textContent='Fluxo indisponível';return}
+       if(msg.channel!=='ohlc'||!Array.isArray(msg.data))return;
+       for(const row of msg.data){
+         if(row.symbol!=='__SYMBOL__'||Number(row.interval)!==__MINUTES__)continue;
+         const t=Math.floor(Date.parse(row.interval_begin)/1000);
+         const o=Number(row.open),h=Number(row.high),l=Number(row.low),c=Number(row.close);
+         if(!Number.isFinite(t)||![o,h,l,c].every(v=>Number.isFinite(v)&&v>0)||h<Math.max(o,c)||l>Math.min(o,c))continue;
+         const bar={time:t,open:o,high:h,low:l,close:c};
+         // Ignore updates older than the most recently rendered candle.
+         if(t<last.time)continue;
+         try{candles.update(bar);last.time=t;last.close=c;document.getElementById('price').textContent=c.toLocaleString('en-US',{maximumFractionDigits:8});status.textContent='● Kraken ao vivo';status.style.color='#26c998'}catch(e){}
+       }
+     };
+     ws.onerror=()=>{status.textContent='Conexão instável'};
+     ws.onclose=()=>{status.textContent='Reconectando…';if(!disposed)setTimeout(connect,Math.min(15000,1000*2**Math.min(retry++,4)))};
+   }
+   connect();
+   window.addEventListener('pagehide',()=>{disposed=true;if(ws)ws.close()});
+ }
  new ResizeObserver(()=>chart.resize(root.clientWidth,root.clientHeight)).observe(root);
 }else{document.getElementById('clock').textContent='Biblioteca do gráfico indisponível.'}
 </script></body></html>"""
-    html=html.replace("__DATA__",json.dumps(data,separators=(",",":"))).replace("__PERIOD__",str(minutes*60)).replace("__LABEL__",symbol.replace("<","").replace(">","")[:30]+" · M"+str(minutes)+" · Fonte externa (não Hiove)").replace("__COUNT__",str(len(data)))
+    html=html.replace("__DATA__",json.dumps(data,separators=(",",":"))).replace("__KRAKEN__","true" if source=="Kraken" and symbol in KRAKEN else "false").replace("__SYMBOL__",symbol if source=="Kraken" and symbol in KRAKEN else "").replace("__MINUTES__",str(minutes)).replace("__PERIOD__",str(minutes*60)).replace("__LABEL__",symbol.replace("<","").replace(">","")[:30]+" · M"+str(minutes)+" · Fonte externa (não Hiove)").replace("__COUNT__",str(len(data)))
     components.html(html,height=590,scrolling=False)
     return True
 
-def detail(d,symbol, minutes, active=True, historic=False, compact=False, live_direction=None,target_zone=None, simple=False, forming=None, closing_at=None, chart_key=None, overlays=True, forming_sampled=False):
+def detail(d,symbol, minutes, active=True, historic=False, compact=False, live_direction=None,target_zone=None, simple=False, forming=None, closing_at=None, chart_key=None, overlays=True, forming_sampled=False, source=None):
     a=d.iloc[-1]
     label,score,votes=assessment(d)
     label=label if active or historic else "AGUARDAR • DADOS ANTIGOS"
@@ -341,7 +374,7 @@ def detail(d,symbol, minutes, active=True, historic=False, compact=False, live_d
             col1,col2=st.columns(2)
             col1.metric("Último fechamento",f"{a.close:.6g}")
             col2.metric("RSI 14",f"{a['RSI 14']:.1f}")
-        if not (simple and broker_chart(d,symbol,minutes,forming=forming)):
+        if not (simple and broker_chart(d,symbol,minutes,forming=forming,source=source)):
             chart(d.tail(120),symbol,compact=compact,target_zone=target_zone,forming=forming,
                   minutes=minutes,terminal=simple,overlays=overlays,closing_at=closing_at,chart_key=chart_key,forming_sampled=forming_sampled)
         if simple:
@@ -503,7 +536,7 @@ if page=="Monitor de mercado":
         st.info("Escolha pelo menos um ativo para analisar.")
         st.stop()
     streaming_allowed=auto and (source=="Kraken" or any(s in TWELVE_TRIAL for s in symbols))
-    @st.fragment(run_every=(2 if streaming_allowed and minutes==1 and len(symbols)==1 else 8 if streaming_allowed else 30))
+    @st.fragment(run_every=(30 if source=="Kraken" else 8 if streaming_allowed else 30))
     def monitor():
         # Keep the prior bounded permission recheck interval even with faster chart repaint.
         auth_key=(str(user.id),source)
@@ -746,7 +779,7 @@ tick();setInterval(tick,250);
                     st.caption("Histórico: "+observed.tz_convert(BRASIL).strftime("%H:%M:%S"))
             closing_at=partial.datetime.iloc[-1]+pd.Timedelta(minutes=minutes) if partial is not None else expiry if active else None
             detail(d,selected,minutes,active,compact=compact,live_direction=direction,target_zone=zone,simple=True,forming=partial,
-                   closing_at=closing_at,chart_key=f"terminal_{source}_{selected}_{minutes}_{compact}",overlays=overlays,forming_sampled=partial_sampled)
+                   closing_at=closing_at,chart_key=f"terminal_{source}_{selected}_{minutes}_{compact}",overlays=overlays,source=source,forming_sampled=partial_sampled)
         if not details: st.caption("Leitura técnica, sem ordens de operação. Opções binárias têm alto risco.")
         # The watchlist remains accessible without pushing the chart down.
         if len(symbols)>1 or not details:
