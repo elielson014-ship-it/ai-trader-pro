@@ -160,7 +160,7 @@ if not user:
                         create_client(URL,ANON).auth.sign_up({"email":email2.strip(),"password":p1})
                         st.success("Solicitação recebida. Confirme seu e-mail, se solicitado, e aguarde a aprovação.")
                     except Exception: st.error("Não foi possível concluir o cadastro.")
-        st.caption("Acesso sujeito à aprovação. Sem conexão com corretoras. • Versão 5.5")
+        st.caption("Acesso sujeito à aprovação. Sem conexão com corretoras. • Versão 5.6")
     st.stop()
 
 email=(getattr(user,"email","") or "").lower()
@@ -310,7 +310,7 @@ with st.sidebar:
             st.warning("Há alterações não salvas. Tente sincronizar antes de sair.")
             st.button("Sair sem salvar",on_click=logout,args=(True,),width="stretch")
         st.button("Sair",on_click=logout,width="stretch")
-    st.caption("V.E.R.A IA · Versão 5.5")
+    st.caption("V.E.R.A IA · Versão 5.6")
 remember_monitor_settings()
 
 def chart(d, title, compact=False, target_zone=None, forming=None, minutes=None,
@@ -501,12 +501,12 @@ def vera_component(directory,name):
     return components.declare_component(name,path=str(Path(__file__).resolve().parent/directory))
 
 
-def broker_chart(d, symbol, minutes, forming=None, source=None, signal_history=None, overlays=False, auto=True, forming_time=None, bridge_channel=None):
+def chart_payload(d, symbol, minutes, forming=None, source=None, signal_history=None, overlays=False, auto=True, forming_time=None):
     bars=pd.concat([d.tail(300),forming] if forming is not None and not forming.empty else [d.tail(300)],ignore_index=True)
-    if "datetime" not in bars.columns: return False
+    if "datetime" not in bars.columns: return None
     bars=bars.dropna(subset=["datetime","open","high","low","close"]).sort_values("datetime").drop_duplicates("datetime",keep="last")
     data=[{"time":int(pd.Timestamp(r.datetime).timestamp()),"open":float(r.open),"high":float(r.high),"low":float(r.low),"close":float(r.close)} for r in bars.itertuples()]
-    if not data: return False
+    if not data: return None
     markers=registered_signal_markers(signal_history or {},source,symbol,minutes,{bar['time'] for bar in data})
     indicator_lines=[]
     if overlays:
@@ -526,15 +526,42 @@ def broker_chart(d, symbol, minutes, forming=None, source=None, signal_history=N
            kraken=bool(auto and source=="Kraken" and symbol in KRAKEN),
            symbol=symbol,minutes=int(minutes),label=symbol[:30]+" · M"+str(minutes)+" · Fonte externa",
            auto=bool(auto))
+    return payload
+
+
+def publish_chart_snapshot(channel,payload):
+    # Trusted, serialized data only; never interpolate raw markup or code.
+    # The parent sends directly to the one persistent chart iframe. This also
+    # works when a browser blocks BroadcastChannel or skips a hidden iframe.
+    packet=json.dumps({"type":"vera:chartSnapshot","channel":channel,
+                       "sent":int(time.time()*1000),"payload":payload},ensure_ascii=True,allow_nan=False)
+    packet=packet.replace("<","\\u003c").replace(">","\\u003e").replace("&","\\u0026")
+    st.html("""<script>
+(() => {
+  const packet=PACKET;
+  window.__veraChartPending=packet;
+  function deliver(){
+    if(window.__veraChartPending!==packet)return;
+    const frame=document.querySelector('iframe[title$=".vera_live_chart"]');
+    if(!frame||!frame.contentWindow)return;
+    try{frame.contentWindow.postMessage(packet,new URL(frame.src,location.href).origin)}catch(e){}
+  }
+  deliver();setTimeout(deliver,200);setTimeout(deliver,700);setTimeout(deliver,1400);
+})();
+</script>""".replace("PACKET",packet,1),unsafe_allow_javascript=True)
+
+
+def broker_chart(d, symbol, minutes, forming=None, source=None, signal_history=None, overlays=False, auto=True, forming_time=None, bridge_channel=None):
+    payload=chart_payload(d,symbol,minutes,forming,source,signal_history,overlays,auto,forming_time)
+    if payload is None: return False
     if bridge_channel:
-        vera_component("vera_chart_bridge","vera_chart_bridge")(channel=bridge_channel,payload=payload,
-                       default=None,key="vera_chart_bridge_"+bridge_channel)
+        publish_chart_snapshot(bridge_channel,payload)
     else:
         vera_component("vera_chart","vera_live_chart")(**payload,default=None,
                        key=f"vera_chart_{source}_{symbol}_{minutes}_{auto}")
     return True
 
-def detail(d,symbol, minutes, active=True, historic=False, compact=False, live_direction=None,target_zone=None, simple=False, forming=None, closing_at=None, chart_key=None, overlays=True, forming_sampled=False, source=None, signal_history=None, auto=True, forming_time=None, bridge_channel=None):
+def detail(d,symbol, minutes, active=True, historic=False, compact=False, live_direction=None,target_zone=None, simple=False, forming=None, closing_at=None, chart_key=None, overlays=True, forming_sampled=False, source=None, signal_history=None, auto=True, forming_time=None, bridge_channel=None, draw_chart=True):
     a=d.iloc[-1]
     label,score,votes,confirmation=assessment(d,minutes,with_confirmation=True)
     label=label if active or historic else "AGUARDAR • DADOS ANTIGOS"
@@ -560,9 +587,7 @@ def detail(d,symbol, minutes, active=True, historic=False, compact=False, live_d
             if not (simple and broker_chart(d,symbol,minutes,forming=forming,source=source,signal_history=signal_history,overlays=overlays,auto=auto,forming_time=forming_time,bridge_channel=bridge_channel)):
                 chart(d.tail(120),symbol,compact=compact,target_zone=target_zone,forming=forming,
                       minutes=minutes,terminal=simple,overlays=overlays,closing_at=closing_at,chart_key=chart_key,forming_sampled=forming_sampled)
-        if simple:
-            draw_analysis_chart()
-        else:
+        if draw_chart:
             draw_analysis_chart()
         if simple:
             st.caption("Sinais somente a favor da tendência EMA 21/50 e com padrão de candle fechado. Rompimentos próximos de LTA/LTB são bloqueados. Cruzamento isolado exige 4/7; rompimento + cruzamento: FORTE. Após cada sinal, espera uma vela fechada sem condição de entrada e uma nova confirmação, por ativo, fonte e período. ✓ WIN / ✕ LOSS: resultado técnico da vela fechada dos avisos de abertura. Setas cinza: leituras tardias, sem aviso de entrada.")
@@ -926,7 +951,7 @@ elif page=="Monitor de mercado":
         st.info("Escolha pelo menos um ativo no menu lateral para analisar.")
         st.stop()
     streaming_allowed=auto and (source in ("Kraken","biquote") or any(s in TWELVE_TRIAL for s in symbols))
-    # BiQuote uses a permanent browser chart and an invisible message bridge.
+    # BiQuote uses a permanent browser chart and direct snapshot delivery.
     # The 2-second fragment no longer owns or redraws the chart element.
     stable_chart=bool(auto and source=="biquote")
     chart_channel=None
@@ -939,6 +964,28 @@ elif page=="Monitor de mercado":
             channel_record={"identity":identity,"channel":secrets.token_urlsafe(24)}
             st.session_state.vera_chart_channel=channel_record
         chart_channel=channel_record["channel"]
+        # Initial data are sent with the chart itself; it need not wait for
+        # the fast signal fragment or a message from a hidden component.
+        last_raw=st.session_state.setdefault("monitor_last_raw",{})
+        seed_key=(source,chart_symbol,minutes)
+        seed_raw=last_raw.get(seed_key)
+        if seed_raw is None:
+            try:
+                seed_raw,_=biquote_cached(chart_symbol,minutes,pd.Timestamp.now(tz="UTC").floor(f"{minutes}min").isoformat())
+            except Exception:
+                seed_raw=None
+            if seed_raw is not None:
+                last_raw[seed_key]=seed_raw
+                if len(last_raw)>120: del last_raw[next(iter(last_raw))]
+        seed_payload=None
+        if seed_raw is not None and not seed_raw["closed"].empty:
+            seed_d=seed_raw["closed"]
+            if overlays:
+                try: seed_d=indicators(seed_d)
+                except ValueError: pass
+            seed_partial=forming_candle(seed_raw["forming"],minutes,seed_raw["observed_at"],pd.Timestamp.now(tz="UTC"))
+            seed_payload=chart_payload(seed_d,chart_symbol,minutes,forming=seed_partial,source=source,
+                signal_history=st.session_state.get("monitor_history",{}),overlays=overlays,auto=True,forming_time=seed_raw["observed_at"])
         monitor_header=st.container(height=300,border=False)
         graph_host=st.container()
         chart_column,side_column=graph_host.columns([5.5,1.1],gap="small",vertical_alignment="top")
@@ -946,7 +993,7 @@ elif page=="Monitor de mercado":
             with st.container(border=True):
                 vera_component("vera_chart","vera_live_chart")(mode="receive",channel=chart_channel,
                     symbol=chart_symbol,minutes=minutes,label=chart_symbol+" · M"+str(minutes)+" · Fonte externa",
-                    auto=True,default=None,key="vera_chart_static_"+chart_channel)
+                    seed=seed_payload,auto=True,default=None,key="vera_chart_static_"+chart_channel)
         side_host=side_column.empty()
         technical_host=st.container()
         table_host=st.container()
@@ -969,9 +1016,7 @@ elif page=="Monitor de mercado":
             auth_status=auth_record["status"]
         if auth_status not in ("admin","approved") or (auth_status!="admin" and not (SHARE_KRAKEN if source=="Kraken" else SHARE_TWELVE)):
             if stable_chart:
-                with technical_host:
-                    vera_component("vera_chart_bridge","vera_chart_bridge")(channel=chart_channel,
-                        payload={"revoked":True},default=None,key="vera_chart_bridge_"+chart_channel)
+                publish_chart_snapshot(chart_channel,{"revoked":True})
                 side_host.empty()
             st.error("Acesso ao monitor indisponível."); return
         source_status,refresh=st.columns([2.4,1],vertical_alignment="center")
@@ -1325,7 +1370,7 @@ tick();setInterval(tick,250);
             if partial is not None and partial.datetime.iloc[-1]<=d.datetime.iloc[-1]:
                 partial=None
             live_bar=None
-            live_state="desligado"
+            live_state="direto no gráfico (quando disponível)" if auto and source=="biquote" else "desligado"
             partial_sampled=False
             if auto and source!="biquote":
                 live_bar,live_state=stream_views.get(selected,(None,"indisponível"))
@@ -1386,9 +1431,14 @@ tick();setInterval(tick,250);
                 chart_column=technical_host
             else:
                 chart_column,alerts_column=chart_host.columns([5.5,1.1],gap="small",vertical_alignment="top")
+            if stable_chart:
+                # This script is inserted in the visible fast monitor, before
+                # the chart; no lazy-loaded iframe is required below the fold.
+                broker_chart(d,selected,minutes,forming=chart_partial,source=source,signal_history=history,
+                    overlays=overlays,auto=auto,forming_time=partial_time,bridge_channel=chart_channel)
             with chart_column:
                 detail(d,selected,minutes,active,compact=compact,live_direction=direction,target_zone=zone,simple=True,forming=chart_partial,
-                       closing_at=closing_at,chart_key=f"terminal_{source}_{selected}_{minutes}_{compact}",overlays=overlays,source=source,forming_sampled=partial_sampled,signal_history=history,auto=auto,forming_time=partial_time,bridge_channel=chart_channel)
+                       closing_at=closing_at,chart_key=f"terminal_{source}_{selected}_{minutes}_{compact}",overlays=overlays,source=source,forming_sampled=partial_sampled,signal_history=history,auto=auto,forming_time=partial_time,bridge_channel=chart_channel,draw_chart=not stable_chart)
         if stable_chart or details:
             if stable_chart: alerts_column=side_host.container()
             with alerts_column:

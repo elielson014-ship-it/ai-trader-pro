@@ -223,51 +223,52 @@ function mount(args){
   window.addEventListener("pagehide",()=>{if(clockTimer!==null)clearInterval(clockTimer);observer.disconnect()});
   return {apply};
 }
-// The persistent chart receives data from a lightweight sibling component.
-// That sibling may redraw; this iframe never belongs to a scheduled fragment.
-let channel=null,channelName=null,receiver=null,revoked=false;
+// The chart is owned by the main page, not its scheduled signal fragment.
+// Parent messages carry actual OHLC, markers and indicators directly.
+let channelName=null,receiver=null,revoked=false,lastSent=-Infinity;
 function applyPayload(args){
   if(!args||revoked)return;
   if(active)active.apply(args);else {active=mount(args);if(active)send("streamlit:setFrameHeight",{height:720});}
 }
-function receive(args){
-  if(typeof args.channel!=="string"||!args.channel)return;
-  if(channelName===args.channel&&channel)return;
-  if(channel)channel.close();
-  channelName=args.channel;
-  receiver={symbol:args.symbol,minutes:Number(args.minutes)};
-  document.getElementById("instrument").textContent=args.label||args.symbol;
-  document.getElementById("clock").textContent="Aguardando velas da fonte…";
-  if(typeof BroadcastChannel!=="function"){
-    document.getElementById("clock").textContent="Navegador sem atualização protegida do gráfico";
+function acceptSnapshot(next){
+  if(!next||revoked)return;
+  if(next.revoked===true){
+    revoked=true;
+    window.dispatchEvent(new Event("pagehide"));
+    document.getElementById("terminal").style.visibility="hidden";
+    const warning=document.createElement("div");
+    warning.style.cssText="position:absolute;inset:0;display:grid;place-items:center;color:#f5edff;background:#0c0914";
+    warning.textContent="Acesso ao monitor indisponível. Reabra a página.";
+    document.body.appendChild(warning);
     return;
   }
-  channel=new BroadcastChannel("vera-chart-"+channelName);
-  channel.onmessage=event=>{
-    const msg=event.data;
-    if(!msg||msg.kind!=="snapshot"||!msg.payload)return;
-    const next=msg.payload;
-    if(next.revoked===true){
-      revoked=true;
-      // Stop the current feed and hide all prior data if the monitor
-      // reports revoked access. A new authorized page can mount afresh.
-      window.dispatchEvent(new Event("pagehide"));
-      document.getElementById("terminal").style.visibility="hidden";
-      const warning=document.createElement("div");
-      warning.style.cssText="position:absolute;inset:0;display:grid;place-items:center;color:#f5edff;background:#0c0914";
-      warning.textContent="Acesso ao monitor indisponível. Reabra a página.";
-      document.body.appendChild(warning);
-      return;
-    }
-    if(next.symbol!==receiver.symbol||Number(next.minutes)!==receiver.minutes)return;
-    applyPayload(next);
-  };
-  channel.postMessage({kind:"request"});
+  if(!receiver||next.symbol!==receiver.symbol||Number(next.minutes)!==receiver.minutes)return;
+  applyPayload(next);
 }
-window.addEventListener("pagehide",()=>{if(channel)channel.close();channel=null});
+function receive(args){
+  if(typeof args.channel!=="string"||!args.channel)return;
+  if(channelName!==args.channel){
+    channelName=args.channel;
+    receiver={symbol:args.symbol,minutes:Number(args.minutes)};
+    lastSent=-Infinity;
+    document.getElementById("instrument").textContent=args.label||args.symbol;
+    document.getElementById("clock").textContent="Aguardando velas da fonte…";
+  }
+  // The initial snapshot is embedded in the first chart render, independently
+  // of later fragment updates, lazy loading or inter-frame storage policies.
+  if(args.seed&&!active)acceptSnapshot(args.seed);
+}
 window.addEventListener("message",event=>{
-  if(event.source!==window.parent||event.data?.type!=="streamlit:render")return;
-  const args=event.data.args;
+  if(event.source!==window.parent)return;
+  const msg=event.data;
+  if(msg?.type==="vera:chartSnapshot"){
+    if(!receiver||msg.channel!==channelName||!Number.isFinite(msg.sent)||msg.sent<=lastSent)return;
+    lastSent=msg.sent;
+    acceptSnapshot(msg.payload);
+    return;
+  }
+  if(msg?.type!=="streamlit:render")return;
+  const args=msg.args;
   if(!args)return;
   if(args.mode==="receive"){receive(args);return;}
   applyPayload(args);
