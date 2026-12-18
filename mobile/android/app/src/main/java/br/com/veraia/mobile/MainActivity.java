@@ -23,15 +23,14 @@ public class MainActivity extends Activity {
         android.widget.LinearLayout root=new android.widget.LinearLayout(this);
         root.setOrientation(android.widget.LinearLayout.VERTICAL);
         root.setBackgroundColor(Color.rgb(16,12,23));
-        EditText address=new EditText(this);
-        address.setSingleLine(true);address.setText(getPreferences(0).getString("url","https://ai-trader-pro-ak7hgpgewsmcucmxawqdrj.streamlit.app/"));
-        address.setHint("https://seu-app.streamlit.app");address.setTextColor(Color.WHITE);address.setHintTextColor(Color.LTGRAY);
-        Button go=new Button(this);go.setText("Abrir V.E.R.A IA");
-        root.addView(address);root.addView(go);
+        // Launch the official HTTPS app directly; never ask for a URL.
+        final String appUrl="https://ai-trader-pro-ak7hgpgewsmcucmxawqdrj.streamlit.app/";
         web=new WebView(this);root.addView(web,new android.widget.LinearLayout.LayoutParams(-1,0,1));
         setContentView(root);
         web.getSettings().setJavaScriptEnabled(true);
         web.getSettings().setDomStorageEnabled(true);
+        web.getSettings().setSupportZoom(true);
+        web.getSettings().setBuiltInZoomControls(false);
         web.getSettings().setMediaPlaybackRequiresUserGesture(true);
         web.getSettings().setAllowFileAccess(false);
         web.getSettings().setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
@@ -39,6 +38,8 @@ public class MainActivity extends Activity {
             @Override public boolean shouldOverrideUrlLoading(WebView v,WebResourceRequest request){
                 Uri u=request.getUrl();
                 if("https".equals(u.getScheme()))return false;
+                if("http".equals(u.getScheme()))return true;
+                try {startActivity(new Intent(Intent.ACTION_VIEW,u));} catch(Exception ignored) {}
                 return true;
             }
         });
@@ -60,15 +61,7 @@ public class MainActivity extends Activity {
                 });
             }
         });
-        go.setOnClickListener(v->{
-            String url=address.getText().toString().trim();
-            Uri u=Uri.parse(url);
-            if(!"https".equals(u.getScheme())||u.getHost()==null){Toast.makeText(this,"Informe uma URL HTTPS válida",Toast.LENGTH_LONG).show();return;}
-            getPreferences(0).edit().putString("url",url).apply();
-            web.loadUrl(url);
-        });
-        String saved=address.getText().toString().trim();
-        if(saved.startsWith("https://"))web.loadUrl(saved);
+        web.loadUrl(appUrl);
     }
     private void grantCamera(){
         if(pending!=null){pending.grant(new String[]{PermissionRequest.RESOURCE_VIDEO_CAPTURE});pending=null;}
