@@ -11,7 +11,7 @@ from supabase import create_client
 from demo import INITIAL_BALANCE, synthetic_candles, new_replay, visible, register_choice, advance, rate, monitor_observe, alert_wav
 from alerting import alert_direction, target_timing, LABELS
 from quota import MAX_WATCHLIST, RequestBudget, LocalQuotaWait
-from market import ProviderRateLimit, CATALOG, KRAKEN, INTERVALS, fetch_market, fetch_forex_catalog, closed_candles, freshness, indicators, assessment, historical_check
+from market import ProviderRateLimit, CATALOG, KRAKEN, INTERVALS, fetch_market, fetch_forex_catalog, closed_candles, freshness, indicators, assessment, historical_check, market_snapshot, forming_candle, fetch_twelve_quote
 
 st.set_page_config(page_title="V.E.R.A IA", page_icon="📈", layout="wide", initial_sidebar_state="auto")
 st.markdown("""
@@ -110,7 +110,7 @@ if not user:
                         create_client(URL,ANON).auth.sign_up({"email":email2.strip(),"password":p1})
                         st.success("Solicitação recebida. Confirme seu e-mail, se solicitado, e aguarde a aprovação.")
                     except Exception: st.error("Não foi possível concluir o cadastro.")
-        st.caption("Acesso sujeito à aprovação. Sem conexão com corretoras. • Versão 4.0")
+        st.caption("Acesso sujeito à aprovação. Sem conexão com corretoras. • Versão 4.1")
     st.stop()
 
 email=(getattr(user,"email","") or "").lower()
@@ -135,7 +135,7 @@ if access not in ("admin","approved"):
     st.error("Acesso bloqueado." if access=="blocked" else "Seu cadastro está aguardando aprovação ou confirmação de e-mail.")
     st.stop()
 if st.session_state.get("analysis_owner") != str(user.id):
-    for k in ("demo_replay", "demo_meta", "monitor_history", "monitor_last_raw", "last_forex_catalog", "monitor_snapshot"):
+    for k in ("demo_replay", "demo_meta", "monitor_history", "monitor_last_raw", "last_forex_catalog", "monitor_snapshot", "monitor_quote_v41"):
         st.session_state.pop(k, None)
     st.session_state.analysis_owner = str(user.id)
 with st.sidebar:
@@ -149,12 +149,15 @@ with st.sidebar:
     with st.expander("Minha conta"):
         st.write(email)
         st.button("Sair",on_click=logout,width="stretch")
-    st.caption("V.E.R.A IA · Versão 4.0")
+    st.caption("V.E.R.A IA · Versão 4.1")
 
-def chart(d, title, compact=False,target_zone=None):
+def chart(d, title, compact=False,target_zone=None, forming=None):
     x=d.datetime.dt.tz_convert(BRASIL) if "datetime" in d.columns else d.index
     f=go.Figure()
     f.add_trace(go.Candlestick(x=x,open=d.open,high=d.high,low=d.low,close=d.close,name="Velas fechadas",increasing_line_color="#31d9b5",decreasing_line_color="#fb7185"))
+    if forming is not None and not forming.empty:
+        # Provisional provider OHLC only, never included in indicator series.
+        f.add_trace(go.Candlestick(x=forming.datetime.dt.tz_convert(BRASIL),open=forming.open,high=forming.high,low=forming.low,close=forming.close,name="Vela em formação",increasing_line_color="#76e7ca",increasing_fillcolor="rgba(49,217,181,.35)",decreasing_line_color="#fda4af",decreasing_fillcolor="rgba(251,113,133,.35)",opacity=.85))
     for name,color in [("EMA 9","#58c8fa"),("EMA 21","#fbbf24"),("Banda superior","#6e809f"),("Banda inferior","#6e809f")]:
         if compact and "Banda" in name: continue
         f.add_trace(go.Scatter(x=x,y=d[name],name=name,mode="lines",line=dict(color=color,width=1.3,dash="dot" if "Banda" in name else "solid")))
@@ -170,7 +173,7 @@ def chart(d, title, compact=False,target_zone=None):
         f.update_xaxes(range=[(x.iloc[0]-step*.5).isoformat(),(hi+step*.4).isoformat()])
     st.plotly_chart(f,width="stretch",config={"displaylogo":False})
 
-def detail(d,symbol, minutes, active=True, historic=False, compact=False, live_direction=None,target_zone=None, simple=False):
+def detail(d,symbol, minutes, active=True, historic=False, compact=False, live_direction=None,target_zone=None, simple=False, forming=None):
     a=d.iloc[-1]
     label,score,votes=assessment(d)
     label=label if active or historic else "AGUARDAR • DADOS ANTIGOS"
@@ -192,8 +195,8 @@ def detail(d,symbol, minutes, active=True, historic=False, compact=False, live_d
             col1,col2=st.columns(2)
             col1.metric("Último fechamento",f"{a.close:.6g}")
             col2.metric("RSI 14",f"{a['RSI 14']:.1f}")
-        chart(d.tail(40 if compact else 80) if target_zone is not None else d.tail(60 if compact else 100),symbol,compact=compact,target_zone=target_zone)
-        if target_zone is not None: st.caption("Área colorida: intervalo da vela-alvo. Nenhuma cotação futura foi desenhada.")
+        chart(d.tail(40 if compact else 80) if target_zone is not None else d.tail(60 if compact else 100),symbol,compact=compact,target_zone=target_zone,forming=forming)
+        if target_zone is not None: st.caption("Área colorida: intervalo da vela-alvo. A vela em formação, quando disponível, usa dados recebidos da fonte.")
         with st.expander("Indicadores e detalhes técnicos"):
             if simple:
                 col1,col2,col3,col4=st.columns(4)
@@ -209,27 +212,42 @@ def detail(d,symbol, minutes, active=True, historic=False, compact=False, live_d
             st.caption(f"Verificação ilustrativa neste histórico: {h}/{n} leituras coincidiram com a direção da vela seguinte (empates e lacunas de horário excluídos quando há datas). Não é validação fora da amostra." if n else "Histórico insuficiente para verificar leituras passadas.")
             st.download_button("Baixar indicadores CSV",d.to_csv(index=False).encode("utf-8"),"analise_vera_ia.csv","text/csv")
 
-@st.cache_data(ttl=60,max_entries=60,show_spinner=False)
+@st.cache_data(ttl=12,max_entries=60,show_spinner=False)
 def kraken_cached(symbol,minutes):
     requested_at=pd.Timestamp.now(tz="UTC")
-    # Freeze which candles were already closed at request time. Never turn a cached partial candle into a closed candle later.
-    try: return closed_candles(fetch_market(symbol,minutes,"Kraken"),minutes,requested_at),None
+    try: return market_snapshot(fetch_market(symbol,minutes,"Kraken"),minutes,requested_at,last_is_forming=True),None
     except ValueError as e: return None,str(e)
 
 @st.cache_resource(show_spinner=False)
 def twelve_budget():
     return RequestBudget()
 
-@st.cache_data(ttl=300,max_entries=120,show_spinner=False)
+@st.cache_data(ttl=55,max_entries=120,show_spinner=False)
 def twelve_cached(symbol,minutes,key):
     budget=twelve_budget()
-    budget.reserve()  # on actual cache miss, before contacting the provider
+    budget.reserve()
     requested_at=pd.Timestamp.now(tz="UTC")
-    try: return closed_candles(fetch_market(symbol,minutes,"Twelve Data",key),minutes,requested_at),None
+    try: return market_snapshot(fetch_market(symbol,minutes,"Twelve Data",key),minutes,requested_at),None
     except ProviderRateLimit:
         budget.pause()
         raise LocalQuotaWait("Limite informado pela fonte; consultas pausadas por alguns minutos.") from None
     except ValueError as e: return None,str(e)
+
+@st.cache_data(ttl=285,max_entries=120,show_spinner=False)
+def twelve_slow_cached(symbol,minutes,key):
+    return twelve_cached(symbol,minutes,key)
+
+@st.cache_data(ttl=55,max_entries=60,show_spinner=False)
+def quote_cached(symbol,minutes,key):
+    budget=twelve_budget()
+    budget.reserve()
+    requested_at=pd.Timestamp.now(tz="UTC")
+    try: return fetch_twelve_quote(symbol,minutes,key,requested_at),requested_at,None
+    except ProviderRateLimit:
+        budget.pause()
+        raise LocalQuotaWait("Limite de consultas de cotação atingido.") from None
+    except ValueError:
+        return None,requested_at,"Cotação em formação indisponível."
 
 @st.cache_data(ttl=3600,max_entries=8,show_spinner=False)
 def forex_catalog_cached(key):
@@ -263,7 +281,7 @@ if page=="Monitor de mercado":
     toggles_slot=st.container()
     with toggles_slot:
         a,b=st.columns(2)
-        auto=a.toggle("Atualizar automaticamente",value=False,key="monitor_auto",help="Atualiza enquanto a página está aberta, respeitando os limites do fornecedor.")
+        auto=a.toggle("Atualizar automaticamente",value=True,key="monitor_auto_v41",help="Ligado: consulta enquanto a página está aberta. Desligue para poupar créditos da Twelve Data.")
         compact=b.toggle("Tela lado a lado",key="compact_monitor",help="Reduz a largura e o gráfico para usar em uma janela separada.")
     if compact:
         st.markdown("""<style>
@@ -282,9 +300,9 @@ if page=="Monitor de mercado":
         extra=""
         if source=="Twelve Data":
             extra=st.text_input("Adicionar símbolo não listado (opcional)",placeholder="Ex.: GBP/CHF ou IBM",key="extra_symbol_"+category).strip().upper()
-            st.caption("Até 20 ativos; consultas em rodízio com cache de 5 minutos, até 6 novas consultas/minuto e 720/24h no app. A fonte pode limitar antes disso. Ouro, petróleo e outros ativos dependem do plano.")
+            st.caption("Até 20 ativos; histórico a cada cerca de 1 minuto para um ativo ou 5 minutos em lista múltipla. A vela do gráfico pode usar uma consulta adicional por minuto. Limite compartilhado: 6 novas consultas/minuto e 720/24h. Desligue a atualização automática para poupar créditos. A fonte pode limitar antes disso.")
         else:
-            st.caption("Kraken: cache de 1 minuto por ativo, sem chave.")
+            st.caption("Kraken: consulta aproximadamente a cada 15 segundos, sem chave; sujeita à disponibilidade.")
         st.markdown("**Usar ao lado da corretora**")
         st.caption("Abra cada página em uma janela própria. No Windows, use Win + ← e Win + → para dividir a tela. Recolha o menu lateral se precisar. O app não acessa contas nem executa ordens.")
         if source=="Twelve Data" and category=="Forex":
@@ -340,7 +358,7 @@ if page=="Monitor de mercado":
         if "monitor_last_raw" not in st.session_state:
             st.session_state.monitor_last_raw={}
         last_raw=st.session_state.monitor_last_raw
-        signature=(source,minutes,tuple(symbols))
+        signature=(source,minutes,tuple(symbols),"v41")
         snapshot=st.session_state.get("monitor_snapshot")
         # Even with auto off, expire alert displays periodically without making extra market requests.
         if auto or manual or not snapshot or snapshot["signature"]!=signature:
@@ -350,10 +368,11 @@ if page=="Monitor de mercado":
                     queued=None
                     cache_key=(source,symbol,minutes)
                     try:
-                        raw,err=kraken_cached(symbol,minutes) if source=="Kraken" else twelve_cached(symbol,minutes,DATA_KEY)
+                        raw,err=kraken_cached(symbol,minutes) if source=="Kraken" else (twelve_cached(symbol,minutes,DATA_KEY) if len(symbols)==1 else twelve_slow_cached(symbol,minutes,DATA_KEY))
                     except LocalQuotaWait as exc:
                         queued=str(exc)
                         raw=last_raw.get(cache_key)
+                        if not isinstance(raw,dict): raw=None
                         err=None
                     else:
                         if raw is not None:
@@ -362,6 +381,27 @@ if page=="Monitor de mercado":
                     fetched.append((symbol,raw,err,queued))
             snapshot={"signature":signature,"fetched":fetched,"checked_at":pd.Timestamp.now(tz="UTC")}
             st.session_state.monitor_snapshot=snapshot
+        quote_view=None
+        if source=="Twelve Data":
+            valid=[r for r in snapshot["fetched"] if r[1] is not None and not r[2] and not r[3]]
+            preferred=st.session_state.get("detail_"+source+"_"+category)
+            candidate=next((r for r in valid if r[0]==preferred),valid[0] if valid else None)
+            if candidate is not None:
+                check_now=pd.Timestamp.now(tz="UTC")
+                feed=candidate[1]
+                observed=feed["observed_at"]
+                bar=forming_candle(feed["forming"],minutes,observed,check_now)
+                if bar is None or (check_now-observed).total_seconds()>=60:
+                    qkey=(candidate[0],minutes)
+                    saved=st.session_state.get("monitor_quote_v41")
+                    if auto or manual or not saved or saved["key"]!=qkey:
+                        try:
+                            quote,qtime,qerror=quote_cached(candidate[0],minutes,DATA_KEY)
+                        except LocalQuotaWait:
+                            quote,qtime,qerror=None,None,"Cotação em formação na fila de atualização."
+                        saved={"key":qkey,"quote":quote,"time":qtime,"error":qerror}
+                        st.session_state.monitor_quote_v41=saved
+                    quote_view=saved
         # All network requests finish before deciding whether any reading is still current.
         now=pd.Timestamp.now(tz="UTC")
         for symbol,raw,err,queued in snapshot["fetched"]:
@@ -370,7 +410,7 @@ if page=="Monitor de mercado":
                 rows.append({"Ativo":symbol,"Dados":err or queued or "Sem dados","Leitura":"NA FILA" if queued else "AGUARDAR · INDISPONÍVEL","Leitura registrada (Brasília)":"—","Abertura da vela alvo (Brasília)":"—","Fim da vela alvo (Brasília)":"—","Atraso após abertura":"—","Última vela (Brasília)":"—","Confluência":"—","Ordem técnica":-1})
                 continue
             try:
-                closed=closed_candles(raw,minutes,now)
+                closed=raw["closed"]  # immutable request-time closed set
                 d=indicators(closed)
                 _,score,_=assessment(d)
                 last_start=d.datetime.iloc[-1]
@@ -403,7 +443,10 @@ if page=="Monitor de mercado":
                     details[asset]=(series,False,"AGUARDAR",None)
                     row.update({"Leitura":"AGUARDAR","Dados":"Vela-alvo encerrada; aguarde nova consulta","Ordem técnica":-1,"Confluência":"—","Abertura da vela alvo (Brasília)":"—","Fim da vela alvo (Brasília)":"—","Leitura registrada (Brasília)":"—","Atraso após abertura":"—"})
         new_readings=[(asset,direction) for asset,direction in new_readings if asset in details and details[asset][2]==direction]
-        st.caption(f"{source} · Última consulta: {snapshot['checked_at'].tz_convert(BRASIL).strftime('%H:%M:%S')} · Horário de Brasília")
+        cadence="~15 s" if source=="Kraken" else ("~1 min" if len(symbols)==1 else "~1 min (gráfico), ~5 min (lista)")
+        st.caption(f"{source} · {'Atualização automática '+cadence if auto else 'Atualização manual'} · Horário de Brasília")
+        if auto and source=="Twelve Data":
+            st.caption("Consultas automáticas consomem a cota gratuita. Desative quando não estiver acompanhando.")
         if waiting:
             st.info(f"{waiting} de {len(symbols)} ativos aguardam nova consulta. Não há alerta para ativos na fila.")
         if new_readings and audio:
@@ -441,7 +484,33 @@ if page=="Monitor de mercado":
                     remaining=max(0,int((expiry-now).total_seconds()))
                     st.caption(f"Fim teórico da vela: {expiry.tz_convert(BRASIL).strftime('%H:%M:%S')} · {remaining//60:02d}:{remaining%60:02d} restantes na verificação.")
             zone=(expiry-pd.Timedelta(minutes=minutes),expiry,direction) if active and direction in ("CALL","PUT") else None
-            detail(d,selected,minutes,active,compact=compact,live_direction=direction,target_zone=zone,simple=True)
+            # A partial is only visual. Never feed quote OHLC into d, score or history.
+            chosen=next((record for record in snapshot["fetched"] if record[0]==selected),None)
+            plot_now=pd.Timestamp.now(tz="UTC")
+            observed=chosen[1]["observed_at"] if chosen and chosen[1] is not None else None
+            partial=forming_candle(chosen[1]["forming"],minutes,observed,plot_now) if chosen and chosen[1] is not None and not chosen[3] else None
+            partial_time=observed
+            quote_error=None
+            if quote_view and quote_view["key"]==(selected,minutes):
+                quote_error=quote_view["error"]
+                candidate=forming_candle(quote_view["quote"],minutes,quote_view["time"],plot_now)
+                if candidate is not None and (partial is None or quote_view["time"]>=partial_time):
+                    partial,partial_time=candidate,quote_view["time"]
+                elif quote_error:
+                    partial=None
+            if partial is not None:
+                # A fresh time check covers any delay while obtaining a quote.
+                partial=forming_candle(partial,minutes,partial_time,pd.Timestamp.now(tz="UTC"))
+            if partial is not None and partial.datetime.iloc[-1]<=d.datetime.iloc[-1]:
+                partial=None
+            if partial is not None:
+                st.metric("Último preço recebido · vela em formação",f"{partial.close.iloc[-1]:.8g}")
+                st.caption(f"Vela provisória, pode mudar · consulta às {partial_time.tz_convert(BRASIL).strftime('%H:%M:%S')} (Brasília). Indicadores usam apenas velas fechadas.")
+            else:
+                st.caption(quote_error or "Sem vela em formação recebida da fonte para este intervalo. Mostrando somente velas fechadas.")
+            if observed is not None:
+                st.caption("Histórico consultado às "+observed.tz_convert(BRASIL).strftime("%H:%M:%S")+" (Brasília).")
+            detail(d,selected,minutes,active,compact=compact,live_direction=direction,target_zone=zone,simple=True,forming=partial)
         with st.expander("Tabela completa de leituras"):
             st.dataframe(ranking,hide_index=True,width="stretch")
         with st.expander("Histórico de leituras"):
