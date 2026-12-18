@@ -506,7 +506,21 @@ def _evaluate_rules(d,minutes=None):
     return checks,scores,ready,trend,patterns
 
 
-def assessment(d,minutes=None,*,with_confirmation=False):
+def neutral_evidence(d,ready,minutes=None):
+    """A genuine closed, sufficiently initialized candle with no qualified setup.
+
+    Missing data, warmup or a suppressed reading cannot reset the lock. With
+    dated candles, require three consecutive actual bars before accepting a
+    neutral candle as evidence.
+    """
+    valid=pd.Series(np.arange(len(d))>=53,index=d.index)
+    if minutes is not None and "datetime" in d.columns:
+        contiguous=d.datetime.diff().eq(pd.Timedelta(minutes=minutes))
+        valid &= contiguous & contiguous.shift(1,fill_value=False)
+    return valid & ~ready
+
+
+def assessment(d,minutes=None,*,with_confirmation=False,with_neutral=False):
     checks,scores,ready,trend,patterns=_evaluate_rules(d,minutes)
     score=int(scores.iloc[-1])
     label="AGUARDAR"
@@ -515,7 +529,14 @@ def assessment(d,minutes=None,*,with_confirmation=False):
     result=(label,score,{name:int(value) for name,value in checks.iloc[-1].items()})
     if with_confirmation:
         trend_name={1:"Alta",-1:"Baixa",0:"Indefinida"}[int(trend.iloc[-1])]
-        return (*result,{"Tendência":trend_name,"Padrão de candle":str(patterns["name"].iloc[-1])})
+        result=(*result,{"Tendência":trend_name,"Padrão de candle":str(patterns["name"].iloc[-1])})
+    if with_neutral:
+        neutral=None
+        if "datetime" in d.columns:
+            candidates=d.loc[neutral_evidence(d,ready,minutes),"datetime"]
+            if not candidates.empty:
+                neutral=candidates.iloc[-1]
+        result=(*result,neutral)
     return result
 
 
@@ -523,7 +544,8 @@ def historical_check(d, minutes=None):
     # Live, replay and historical analysis share trend/pattern restrictions.
     _,score,trigger_ready,_,_=_evaluate_rules(d,minutes)
     next_move=np.sign(d.close.shift(-1)-d.open.shift(-1))
-    # Cooldown is applied before judging outcomes, including ties.
+    # Rearm is applied before judging outcomes, including ties.
+    neutral=neutral_evidence(d,trigger_ready,minutes)
     eligible=trigger_ready&next_move.notna()&(np.arange(len(d))>=34)
     dated=minutes is not None and "datetime" in d.columns
     if dated:
@@ -531,13 +553,19 @@ def historical_check(d, minutes=None):
         eligible &= (d.datetime.shift(-1)-d.datetime)==step
     active=pd.Series(False,index=d.index)
     last=None
-    for i in np.flatnonzero(eligible.to_numpy()):
+    unlocked=True
+    for i in range(len(d)-1):
+        if bool(neutral.iloc[i]):
+            unlocked=True
+        if not bool(eligible.iloc[i]) or not unlocked:
+            continue
         target=d.datetime.iloc[i+1] if dated else i+1
         pause=step if dated else 1
         if last is not None and target-last<=pause:
             continue
         active.iloc[i]=True
         last=target
+        unlocked=False
     active &= next_move!=0
     counts=int(active.sum())
     hits=int((active&(np.sign(score)==next_move)).sum())
