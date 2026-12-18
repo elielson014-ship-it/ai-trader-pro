@@ -368,7 +368,7 @@ def broker_chart(d, symbol, minutes, forming=None, source=None):
 #middle{flex:1;min-width:0;display:flex;flex-direction:column}#top{height:45px;display:flex;align-items:center;gap:16px;padding:0 14px;background:#1c102a;border-bottom:1px solid #46245b;font-size:13px}
 #top strong{color:#e7f5ff}#top span{color:#8da5bd}#chartwrap{flex:1;position:relative;min-height:0}#chart{position:absolute;inset:0}
 #clock{position:absolute;right:75px;top:12px;color:#e1e9f5;background:#101b2cc9;padding:7px 9px;border-radius:5px;font-size:12px;pointer-events:none}
-#side{width:195px;background:#190f26;border-left:1px solid #46245b;padding:14px 10px;display:flex;flex-direction:column;gap:12px}
+#side{display:none;width:195px;background:#190f26;border-left:1px solid #46245b;padding:14px 10px;display:flex;flex-direction:column;gap:12px}
 #side h3{font-size:14px;margin:0 0 7px}#side .muted{font-size:11px;color:#91a7bf}#side .value{font-size:20px;font-weight:bold}#side .box{background:#29173b;border-radius:7px;padding:11px}
 #side .source{color:#f0c77a;font-size:11px;line-height:1.5}
 @media(max-width:700px){#side{width:125px;padding:9px 6px}#side .value{font-size:15px}#tools{width:32px}#top{gap:8px;padding:0 7px;font-size:11px}}
@@ -377,7 +377,7 @@ def broker_chart(d, symbol, minutes, forming=None, source=None):
 <div id="side"><h3>Monitor de mercado</h3><div class="box"><div class="muted">Preço da última amostra</div><div class="value" id="price">—</div></div><div class="box"><div class="muted">Tempo restante da vela</div><div class="value" id="remaining">—</div></div><div class="box"><div class="muted">Horário Brasília</div><div class="value" id="time">—</div></div><div class="source">Fonte externa autorizada. Não sincronizado com a Hiove. Sem ordens de compra ou venda.</div></div></div>
 <script src="https://unpkg.com/lightweight-charts@4.2.3/dist/lightweight-charts.standalone.production.js"></script>
 <script>
-const data=__DATA__, period=__PERIOD__, levels=__LEVELS__;
+const data=__DATA__, period=__PERIOD__;
 const last=data[data.length-1];
 document.getElementById('price').textContent=last.close.toLocaleString('en-US',{maximumFractionDigits:8});
 function clockTick(){
@@ -505,8 +505,8 @@ if(window.LightweightCharts){
  new ResizeObserver(()=>chart.resize(root.clientWidth,root.clientHeight)).observe(root);
 }else{document.getElementById('clock').textContent='Biblioteca do gráfico indisponível.'}
 </script></body></html>"""
-    html=html.replace("__MARKERS__",json.dumps(markers,separators=(",",":"))).replace("__DATA__",json.dumps(data,separators=(",",":"))).replace("__BIQUOTE__","true" if source=="biquote" else "false").replace("__KRAKEN__","true" if source=="Kraken" and symbol in KRAKEN else "false").replace("__SYMBOL__",symbol if source in ("Kraken","biquote") else "").replace("__MINUTES__",str(minutes)).replace("__PERIOD__",str(minutes*60)).replace("__LABEL__",symbol.replace("<","").replace(">","")[:30]+" · M"+str(minutes)+" · Fonte externa (não Hiove)").replace("__COUNT__",str(len(data)))
-    components.html(html,height=680,scrolling=False)
+    html=html.replace("__MARKERS__",json.dumps(markers,separators=(",",":"))).replace("__DATA__",json.dumps(data,separators=(",",":"))).replace("__BIQUOTE__","true" if source=="biquote" else "false").replace("__KRAKEN__","true" if source=="Kraken" and symbol in KRAKEN else "false").replace("__SYMBOL__",symbol if source in ("Kraken","biquote") else "").replace("__MINUTES__",str(minutes)).replace("__PERIOD__",str(minutes*60)).replace("__LABEL__",symbol.replace("<","").replace(">","")[:30]+" · M"+str(minutes)+" · Fonte externa").replace("__COUNT__",str(len(data)))
+    components.html(html,height=720,scrolling=False)
     return True
 
 def detail(d,symbol, minutes, active=True, historic=False, compact=False, live_direction=None,target_zone=None, simple=False, forming=None, closing_at=None, chart_key=None, overlays=True, forming_sampled=False, source=None):
@@ -536,31 +536,7 @@ def detail(d,symbol, minutes, active=True, historic=False, compact=False, live_d
                 chart(d.tail(120),symbol,compact=compact,target_zone=target_zone,forming=forming,
                       minutes=minutes,terminal=simple,overlays=overlays,closing_at=closing_at,chart_key=chart_key,forming_sampled=forming_sampled)
         if simple:
-            chart_area,alert_area=st.columns([4.4,1.25],gap="small",vertical_alignment="top")
-            with chart_area:
-                draw_analysis_chart()
-            with alert_area:
-                st.markdown("**ALERTA TÉCNICO**")
-                fresh=False
-                if "datetime" in d.columns and len(d):
-                    latest=pd.Timestamp(d.datetime.iloc[-1])
-                    if latest.tzinfo is not None:
-                        age=(pd.Timestamp.now(tz="UTC")-latest-pd.Timedelta(minutes=minutes)).total_seconds()
-                        fresh=-30<=age<=max(90,minutes*60)
-                if not active or not fresh:
-                    st.warning("AGUARDAR")
-                    st.caption("Dados técnicos antigos ou mercado indisponível.")
-                elif score>=3:
-                    st.success("COMPRA · CALL")
-                    st.caption("Viés de alta nos indicadores. Não confirma entrada imediata.")
-                elif score<=-3:
-                    st.error("VENDA · PUT")
-                    st.caption("Viés de baixa nos indicadores. Não confirma entrada imediata.")
-                else:
-                    st.warning("AGUARDAR")
-                    st.caption("Sem consenso suficiente entre os indicadores.")
-                st.caption(f"Confluência: {score:+d}/4")
-                st.caption("Calculado com velas fechadas; não acompanha cada tick. Não é ordem nem previsão do momento exato.")
+            draw_analysis_chart()
         else:
             draw_analysis_chart()
         if simple:
@@ -663,22 +639,8 @@ if page=="Monitor de mercado":
     assets_slot=asset_col.container()
     toggles_slot=st.container()
     with toggles_slot:
-        hiove_mode=st.toggle("Acompanhar Hiove (lado a lado)",value=False,key="hiove_side_by_side",
-                             help="Ajusta o painel para comparar visualmente com a Hiove, sem acessar a corretora.")
-        a,b=st.columns(2)
-        auto=a.toggle("Atualizar automaticamente",value=True,key="monitor_auto_v41",help="Ligado: consulta enquanto a página está aberta. Desligue para poupar créditos da Twelve Data.")
-        compact=b.toggle("Tela lado a lado",key="compact_monitor",help="Reduz a largura e o gráfico para usar em uma janela separada.")
-        if hiove_mode:
-            st.warning("MODO COMPARAÇÃO · Os preços deste gráfico NÃO são os da Hiove. Não use os sinais para entradas na corretora: não existe sincronização verificada.")
-            st.caption("No computador, abra a Hiove em outra janela e use Win + ← / Win + → para posicionar as duas lado a lado. Nenhuma senha da corretora é solicitada.")
-            compact=True
-    if compact:
-        st.markdown("""<style>
-        .block-container{max-width:820px;padding:1rem 1rem 1.5rem!important}
-        .hero{padding:12px 16px}
-        .hero h1{font-size:1.45rem}
-        @media(max-width:480px){.block-container{padding:.6rem!important}}
-        </style>""",unsafe_allow_html=True)
+        auto=st.toggle("Atualizar automaticamente",value=True,key="monitor_auto_v41",help="Consulta enquanto a página estiver aberta.")
+        compact=False
     with st.expander("Configurações avançadas"):
         if category=="Criptomoedas":
             source=st.selectbox("Fonte de cotações",allowed_sources,key="monitor_source")
@@ -982,7 +944,7 @@ tick();setInterval(tick,250);
                 if observed is not None and partial is None:
                     st.caption("Histórico: "+observed.tz_convert(BRASIL).strftime("%H:%M:%S"))
             closing_at=partial.datetime.iloc[-1]+pd.Timedelta(minutes=minutes) if partial is not None else expiry if active else None
-            chart_column,alerts_column=st.columns([4.5,1.25],gap="small",vertical_alignment="top")
+            chart_column,alerts_column=st.columns([5.5,1.1],gap="small",vertical_alignment="top")
             with chart_column:
                 detail(d,selected,minutes,active,compact=compact,live_direction=direction,target_zone=zone,simple=True,forming=partial,
                        closing_at=closing_at,chart_key=f"terminal_{source}_{selected}_{minutes}_{compact}",overlays=overlays,source=source,forming_sampled=partial_sampled)
