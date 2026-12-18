@@ -13,8 +13,8 @@ import streamlit as st
 import pandas as pd
 import plotly.graph_objects as go
 from supabase import create_client
-from demo import INITIAL_BALANCE, synthetic_candles, new_replay, visible, register_choice, advance, rate, monitor_observe, alert_wav
-from alerting import alert_direction, target_timing, LABELS
+from demo import INITIAL_BALANCE, synthetic_candles, new_replay, visible, register_choice, advance, rate, monitor_observe, alert_wav, replay_reading
+from alerting import alert_direction, target_timing, LABELS, MIN_CONFLUENCE
 from quota import MAX_WATCHLIST, RequestBudget, LocalQuotaWait
 from streaming import LiveFeed, TWELVE_TRIAL
 from market import ProviderRateLimit, CATALOG, KRAKEN, INTERVALS, fetch_market, fetch_forex_catalog, closed_candles, freshness, indicators, assessment, historical_check, market_snapshot, forming_candle, fetch_twelve_quote
@@ -150,7 +150,7 @@ if not user:
                         create_client(URL,ANON).auth.sign_up({"email":email2.strip(),"password":p1})
                         st.success("Solicitação recebida. Confirme seu e-mail, se solicitado, e aguarde a aprovação.")
                     except Exception: st.error("Não foi possível concluir o cadastro.")
-        st.caption("Acesso sujeito à aprovação. Sem conexão com corretoras. • Versão 4.7")
+        st.caption("Acesso sujeito à aprovação. Sem conexão com corretoras. • Versão 4.8")
     st.stop()
 
 email=(getattr(user,"email","") or "").lower()
@@ -220,7 +220,7 @@ with st.sidebar:
     with st.expander("Minha conta"):
         st.write(email)
         st.button("Sair",on_click=logout,width="stretch")
-    st.caption("V.E.R.A IA · Versão 4.7")
+    st.caption("V.E.R.A IA · Versão 4.8")
 
 def chart(d, title, compact=False, target_zone=None, forming=None, minutes=None,
           terminal=False, overlays=True, closing_at=None, chart_key=None, forming_sampled=False):
@@ -379,6 +379,7 @@ def registered_signal_markers(history, source, symbol, minutes, bar_times):
         entry=record.get("Aviso de abertura UTC")
         observed=record.get("Leitura observada UTC",entry)
         direction=record.get("Leitura")
+        if abs(record.get("Confluência",0))<MIN_CONFLUENCE: continue
         if direction not in ("CALL","PUT") or observed is None: continue
         if not target<=observed<target+pd.Timedelta(minutes=minutes): continue
         timely=entry is not None and timely_signal(target,entry,target)
@@ -388,6 +389,15 @@ def registered_signal_markers(history, source, symbol, minutes, bar_times):
                       "color":("#00e69b" if direction=="CALL" else "#ff5964") if timely else "#9e91b0",
                       "shape":"arrowUp" if direction=="CALL" else "arrowDown",
                       "text":direction if timely else direction+" · leitura"})
+        # Only confirmed opening alerts get a final outcome; gray readings are not entries.
+        # monitor_observe records the result only after the exact target candle closes.
+        result=record.get("Avaliação")
+        if timely and result in ("Acerto","Erro"):
+            win=result=="Acerto"
+            marks.append({"time":stamp,"position":"aboveBar" if direction=="CALL" else "belowBar",
+                          "color":"#00e69b" if win else "#ff5964",
+                          "shape":"circle" if win else "square","size":0.5,
+                          "text":"✓ WIN" if win else "✕ LOSS"})
     return sorted(marks,key=lambda m:m["time"])
 
 
@@ -629,7 +639,7 @@ def detail(d,symbol, minutes, active=True, historic=False, compact=False, live_d
         else:
             draw_analysis_chart()
         if simple:
-            st.caption("Setas verdes/vermelhas: aviso de abertura; cinza: leitura técnica recebida durante a vela, sem aviso de entrada. Nenhuma seta é retroativa.")
+            st.caption("Sinais: 4/4 confluências alinhadas e uma vela de intervalo por ativo, fonte e período. ✓ WIN / ✕ LOSS: resultado técnico da vela fechada dos avisos de abertura. Setas cinza: leituras tardias, sem aviso de entrada.")
             st.caption("Transmissão não mede o atraso da corretora. Indicadores usam velas fechadas da consulta; não há garantia de entrada ou execução. Opções binárias têm alto risco.")
         if target_zone is not None: st.caption("Área colorida: intervalo da vela-alvo. A vela em formação, quando disponível, usa dados recebidos da fonte.")
         with st.expander("Indicadores e detalhes técnicos"):
@@ -644,7 +654,7 @@ def detail(d,symbol, minutes, active=True, historic=False, compact=False, live_d
             st.dataframe(d.tail(20),width="stretch")
         if historic:
             h,n=historical_check(d,minutes)
-            st.caption(f"Verificação ilustrativa neste histórico: {h}/{n} leituras coincidiram com a direção da vela seguinte (empates e lacunas de horário excluídos quando há datas). Não é validação fora da amostra." if n else "Histórico insuficiente para verificar leituras passadas.")
+            st.caption(f"Verificação ilustrativa (4/4, com uma vela de intervalo): {h}/{n} leituras coincidiram com a direção da vela seguinte (empates e lacunas de horário excluídos quando há datas). Não é validação fora da amostra." if n else "Histórico insuficiente para verificar leituras passadas.")
             st.download_button("Baixar indicadores CSV",d.to_csv(index=False).encode("utf-8"),"analise_vera_ia.csv","text/csv")
 
 def fetch_public_snapshot(source, symbol, minutes):
@@ -1105,7 +1115,7 @@ elif page=="Monitor de mercado":
                 monitor_observe(history,source,symbol,minutes,closed,score if direction!="AGUARDAR" else 0,reading_now)
                 record=history.get((source,symbol,minutes,target))
                 # If the provider revises the candle, do not present a contradictory alert as the original reading.
-                if record and direction!="AGUARDAR" and direction!=record["Leitura"]:
+                if record and direction!="AGUARDAR" and (direction!=record["Leitura"] or abs(record.get("Confluência",0))<MIN_CONFLUENCE):
                     direction="AGUARDAR"
                 timing=target_timing(target,expiry,record["Registro UTC"],reading_now) if direction!="AGUARDAR" and record else None
                 if direction!="AGUARDAR" and not timing: direction="AGUARDAR"
@@ -1401,13 +1411,13 @@ elif page=="Simulador de opções binárias":
         if mode=="Cenário sintético": st.caption("Gráfico de índice artificial, não preço de mercado. O rótulo da paridade é apenas ilustrativo.")
         chart(d.tail(100),symbol)
     with right:
-        label,score,_=assessment(d)
+        label,score,_=replay_reading(replay)
         with st.container(border=True):
             st.markdown("**Leitura da regra técnica**")
             if not remaining: st.info("Exercício concluído · nenhuma vela seguinte.")
             elif replay["pending"]: st.info("Escolha fictícia registrada; avance a vela.")
-            elif score>=3: st.success("COMPRA AGORA (CALL) · SIMULAÇÃO")
-            elif score<=-3: st.error("VENDA AGORA (PUT) · SIMULAÇÃO")
+            elif label=="VIÉS DE ALTA": st.success("COMPRA AGORA (CALL) · SIMULAÇÃO")
+            elif label=="VIÉS DE BAIXA": st.error("VENDA AGORA (PUT) · SIMULAÇÃO")
             else: st.warning("AGUARDAR")
             st.caption(f"Confluência: {score:+d}/4 · Não é probabilidade")
             st.divider()
