@@ -159,7 +159,7 @@ if not user:
                         create_client(URL,ANON).auth.sign_up({"email":email2.strip(),"password":p1})
                         st.success("Solicitação recebida. Confirme seu e-mail, se solicitado, e aguarde a aprovação.")
                     except Exception: st.error("Não foi possível concluir o cadastro.")
-        st.caption("Acesso sujeito à aprovação. Sem conexão com corretoras. • Versão 5.3")
+        st.caption("Acesso sujeito à aprovação. Sem conexão com corretoras. • Versão 5.4")
     st.stop()
 
 email=(getattr(user,"email","") or "").lower()
@@ -309,7 +309,7 @@ with st.sidebar:
             st.warning("Há alterações não salvas. Tente sincronizar antes de sair.")
             st.button("Sair sem salvar",on_click=logout,args=(True,),width="stretch")
         st.button("Sair",on_click=logout,width="stretch")
-    st.caption("V.E.R.A IA · Versão 5.3")
+    st.caption("V.E.R.A IA · Versão 5.4")
 remember_monitor_settings()
 
 def chart(d, title, compact=False, target_zone=None, forming=None, minutes=None,
@@ -523,7 +523,7 @@ def broker_chart(d, symbol, minutes, forming=None, source=None, signal_history=N
 
 def detail(d,symbol, minutes, active=True, historic=False, compact=False, live_direction=None,target_zone=None, simple=False, forming=None, closing_at=None, chart_key=None, overlays=True, forming_sampled=False, source=None, signal_history=None, auto=True, forming_time=None):
     a=d.iloc[-1]
-    label,score,votes=assessment(d)
+    label,score,votes,confirmation=assessment(d,minutes,with_confirmation=True)
     label=label if active or historic else "AGUARDAR • DADOS ANTIGOS"
     if live_direction is not None: label=LABELS[live_direction]
     if not compact and not simple:
@@ -552,7 +552,7 @@ def detail(d,symbol, minutes, active=True, historic=False, compact=False, live_d
         else:
             draw_analysis_chart()
         if simple:
-            st.caption("Sinais: rompimento ou toque com rejeição confirmado; rompimentos próximos de LTA/LTB são bloqueados. Cruzamento isolado exige 4/7. Rompimento + cruzamento na mesma direção: FORTE. Uma vela de intervalo por ativo, fonte e período. ✓ WIN / ✕ LOSS: resultado técnico da vela fechada dos avisos de abertura. Setas cinza: leituras tardias, sem aviso de entrada.")
+            st.caption("Sinais somente a favor da tendência EMA 21/50 e com padrão de candle fechado. Rompimentos próximos de LTA/LTB são bloqueados. Cruzamento isolado exige 4/7; rompimento + cruzamento: FORTE. Uma vela de intervalo por ativo, fonte e período. ✓ WIN / ✕ LOSS: resultado técnico da vela fechada dos avisos de abertura. Setas cinza: leituras tardias, sem aviso de entrada.")
             st.caption("Transmissão não mede o atraso da corretora. Indicadores usam velas fechadas da consulta; não há garantia de entrada ou execução. Opções binárias têm alto risco.")
         if target_zone is not None: st.caption("Área colorida: intervalo da vela-alvo. A vela em formação, quando disponível, usa dados recebidos da fonte.")
         with st.expander("Indicadores e detalhes técnicos"):
@@ -563,11 +563,12 @@ def detail(d,symbol, minutes, active=True, historic=False, compact=False, live_d
                 col3.metric("EMA 9",f"{a['EMA 9']:.6g}")
                 col4.metric("EMA 21",f"{a['EMA 21']:.6g}")
                 st.caption(f"Confluência: {score:+d}/{TOTAL_CONFLUENCES}. Não é probabilidade de acerto.")
+            st.caption("Tendência: "+confirmation["Tendência"]+" · Candle: "+confirmation["Padrão de candle"])
             for name,v in votes.items(): st.write(f"{name}: "+("alta" if v>0 else "baixa" if v<0 else "sem confirmação"))
             st.dataframe(d.tail(20),width="stretch")
         if historic:
             h,n=historical_check(d,minutes)
-            st.caption(f"Verificação ilustrativa (gatilhos confirmados e uma vela de intervalo): {h}/{n} leituras coincidiram com a direção da vela seguinte (empates e lacunas de horário excluídos quando há datas). Não é validação fora da amostra." if n else "Histórico insuficiente para verificar leituras passadas.")
+            st.caption(f"Verificação ilustrativa (gatilhos confirmados e uma vela de intervalo): {h}/{n} leituras coincidiram com a direção da vela seguinte (empates e lacunas de horário excluídos quando há datas). Não é validação fora da amostra." if n else "Nenhum sinal avaliável com os filtros atuais nesta amostra.")
             st.download_button("Baixar indicadores CSV",d.to_csv(index=False).encode("utf-8"),"analise_vera_ia.csv","text/csv")
 
 def fetch_public_snapshot(source, symbol, minutes):
@@ -1033,7 +1034,7 @@ elif page=="Monitor de mercado":
                 closed=raw["closed"]  # immutable request-time closed set
                 d,calculation_error=snapshot["calculations"][symbol]
                 if calculation_error: raise ValueError(calculation_error)
-                technical_label,score,technical_votes=assessment(d)
+                technical_label,score,technical_votes,confirmation=assessment(d,minutes,with_confirmation=True)
                 last_start=d.datetime.iloc[-1]
                 reading_now=pd.Timestamp.now(tz="UTC")
                 direction,expiry=alert_direction(score,last_start,minutes,reading_now,queued=bool(queued),qualified=technical_label!="AGUARDAR")
@@ -1046,6 +1047,7 @@ elif page=="Monitor de mercado":
                     record["Gatilho"]=trigger_description(technical_votes,direction)
                     record["Confluências possíveis"]=TOTAL_CONFLUENCES
                     record["Força"]="Forte" if strong_confluence(technical_votes,direction) else "Normal"
+                    record.update(confirmation)
                 # If the provider revises the candle, do not present a contradictory alert as the original reading.
                 if record and direction!="AGUARDAR" and (direction!=record["Leitura"] or not valid_record(record)):
                     direction="AGUARDAR"
@@ -1151,6 +1153,8 @@ elif page=="Monitor de mercado":
                             signal=history.get((source,selected,minutes,expiry-pd.Timedelta(minutes=minutes)),{})
                             if signal.get("Gatilho"):
                                 st.caption(("CONFLUÊNCIA FORTE · " if signal.get("Força")=="Forte" else "")+signal["Gatilho"]+f" · {abs(signal['Confluência'])}/{signal['Confluências possíveis']}")
+                            if signal.get("Padrão de candle"):
+                                st.caption("Tendência "+signal["Tendência"].lower()+" · "+signal["Padrão de candle"])
                     elif not active:
                         st.caption(str(row["Dados"]))
                     if auto and expiry is not None and active:
@@ -1447,6 +1451,10 @@ else:
 
 **Toque e rejeição:** a vela toca a zona de suporte/resistência (20% da amplitude mediana das 20 velas anteriores), fecha de volta dentro da faixa na direção contrária ao toque e tem pavio de rejeição de pelo menos 40% da própria amplitude. Toque simultâneo nas duas regiões é descartado.
 
+**Tendência obrigatória:** EMA 21 acima/abaixo da EMA 50 na vela anterior, EMA 50 subindo/descendo em três velas fechadas anteriores consecutivas e fechamento do candle atual do mesmo lado da EMA 50. São necessárias pelo menos 54 velas fechadas para o filtro. Uma tendência indefinida bloqueia todos os sinais.
+
+**Padrão de candle obrigatório:** engolfo direcional, martelo/estrela cadente com pavio de rejeição, estrela da manhã/noite com três candles completos ou vela de impulso com corpo de pelo menos 70% da amplitude e fechamento perto do extremo. Apenas padrões concluídos na última vela fechada, na direção da tendência, qualificam.
+
 **Cruzamento das EMAs 9 e 21:** inversão atual da relação entre as duas médias; apenas estarem alinhadas não é um cruzamento.
 
 **Preço e corpo da vela:** fechamento acima/abaixo de ambas as EMAs e corpo direcional de pelo menos 50% da amplitude da vela são duas confirmações adicionais.
@@ -1457,7 +1465,7 @@ else:
 
 **Bandas de Bollinger:** mostram dispersão do preço em torno da média.
 
-Rompimento ou rejeição confirmados são gatilhos suficientes, sem exigir cruzamento. Cruzamento isolado exige quatro dos sete critérios alinhados. Rompimento e cruzamento simultâneos, na mesma direção, recebem o rótulo CONFLUÊNCIA FORTE, que indica combinação de gatilhos e não probabilidade. Gatilhos conflitantes bloqueiam a leitura. As confirmações são relacionadas entre si, não evidências independentes. As bandas são apenas contexto visual e não entram na pontuação. Não é ChatGPT, não é um modelo treinado, não calcula confiança probabilística e não prevê com certeza a próxima vela. Dados antigos ou indisponíveis não geram leituras atuais. O app não executa operações reais nem acessa contas de corretoras. O simulador trabalha com pontos fictícios, cenários sintéticos ou CSVs históricos próprios.""")
+Rompimento ou rejeição são gatilhos independentes, sem exigir cruzamento, mas toda leitura precisa estar a favor da tendência e de um padrão de candle confirmado. Cruzamento isolado exige quatro dos sete critérios alinhados. Rompimento e cruzamento simultâneos, na mesma direção, recebem o rótulo CONFLUÊNCIA FORTE, que indica combinação de gatilhos e não probabilidade. Gatilhos conflitantes bloqueiam a leitura. As confirmações são relacionadas entre si, não evidências independentes. As bandas são apenas contexto visual e não entram na pontuação. Não é ChatGPT, não é um modelo treinado, não calcula confiança probabilística e não prevê com certeza a próxima vela. Dados antigos ou indisponíveis não geram leituras atuais. O app não executa operações reais nem acessa contas de corretoras. O simulador trabalha com pontos fictícios, cenários sintéticos ou CSVs históricos próprios.""")
     st.warning("Opções binárias envolvem risco elevado de perda. Use este terminal apenas para estudo e testes em demonstração.")
     st.caption("Fonte de dados: Kraken, biquote ou Twelve Data, conforme seleção e direitos de acesso.")
 st.divider()
