@@ -284,7 +284,64 @@ TRIGGER_CROSS = "Cruzamento EMA 9 × EMA 21"
 TRIGGER_REJECTION = "Toque e rejeição de suporte/resistência"
 
 
-def confluence_votes(d):
+TREND_LOOKBACK = 90
+TREND_PIVOT_WIDTH = 3
+TREND_MAX_AGE = 30
+
+
+def trendline_region(d, zone, candidates=None):
+    """Mask candles intersecting an active rising support or falling resistance.
+
+    Use only pivots whose three right-hand candles had already closed *before*
+    the candidate. A line is invalidated by a previous closing-price breach,
+    and is never extended indefinitely. A gap through the zone also counts
+    as an intersection. Nothing is added to the visible chart.
+    """
+    high=d.high.to_numpy(dtype=float)
+    low=d.low.to_numpy(dtype=float)
+    close=d.close.to_numpy(dtype=float)
+    tolerance=np.asarray(zone,dtype=float)
+    width=TREND_PIVOT_WIDTH
+    eligible=np.ones(len(d),dtype=bool) if candidates is None else np.asarray(candidates,dtype=bool)
+    blocked=np.zeros(len(d),dtype=bool)
+    pivots_low=[]
+    pivots_high=[]
+    for i in range(2*width+1,len(d)):
+        # i is the signal candle; p+width remains strictly before i.
+        p=i-width-1
+        if low[p]<=np.min(low[p-width:p]) and low[p]<np.min(low[p+1:p+width+1]):
+            pivots_low.append(p)
+        if high[p]>=np.max(high[p-width:p]) and high[p]>np.max(high[p+1:p+width+1]):
+            pivots_high.append(p)
+        if not eligible[i] or not np.isfinite(tolerance[i]):
+            continue
+        margin=max(0.,tolerance[i])
+        for pivots,values,rising in ((pivots_low,low,True),(pivots_high,high,False)):
+            if len(pivots)<2:
+                continue
+            a,b=pivots[-2:]
+            if i-a>TREND_LOOKBACK or i-b>TREND_MAX_AGE:
+                continue
+            slope=(values[b]-values[a])/(b-a)
+            if (rising and slope<=0) or (not rising and slope>=0):
+                continue
+            # A prior close beyond the trendline's tolerance makes it inactive.
+            positions=np.arange(b+1,i)
+            path=values[b]+slope*(positions-b)
+            if rising and np.any(close[positions]<path-margin):
+                continue
+            if not rising and np.any(close[positions]>path+margin):
+                continue
+            level=values[b]+slope*(i-b)
+            candle_low=min(low[i],close[i-1])
+            candle_high=max(high[i],close[i-1])
+            if candle_low-margin<=level<=candle_high+margin:
+                blocked[i]=True
+                break
+    return pd.Series(blocked,index=d.index)
+
+
+def _confluence_checks(d):
     """Seven signed checks, evaluated only on each closed candle and prior data."""
     def vote(up, down):
         return np.select([up, down], [1, -1], default=0)
@@ -308,8 +365,10 @@ def confluence_votes(d):
     inside=(c>support)&(c<resistance)&(span>0)&(resistance-support>2*zone)
     bounce=inside&touch_support&~touch_resistance&(c>support+zone)&(body>0)&(lower_wick>=0.4*span)
     reject=inside&touch_resistance&~touch_support&(c<resistance-zone)&(body<0)&(upper_wick>=0.4*span)
-    return pd.DataFrame({
-        TRIGGER_BREAKOUT:vote(c>resistance,c<support),
+    raw_breakout=pd.Series(vote(c>resistance,c<support),index=d.index)
+    blocked=trendline_region(d,zone,candidates=raw_breakout.ne(0))
+    checks=pd.DataFrame({
+        TRIGGER_BREAKOUT:raw_breakout.mask(blocked,0),
         TRIGGER_CROSS:vote((spread.shift(1)<=0)&(spread>0),(spread.shift(1)>=0)&(spread<0)),
         TRIGGER_REJECTION:vote(bounce,reject),
         "Preço acima/abaixo das duas EMAs":vote((c>d["EMA 9"])&(c>d["EMA 21"]),(c<d["EMA 9"])&(c<d["EMA 21"])),
@@ -317,9 +376,14 @@ def confluence_votes(d):
         "RSI 14 × 50":vote(d["RSI 14"]>50,d["RSI 14"]<50),
         "MACD × linha de sinal":vote(d.MACD>d["Sinal MACD"],d.MACD<d["Sinal MACD"]),
     },index=d.index)
+    return checks,blocked
 
 
-def confluence_scores(votes):
+def confluence_votes(d):
+    return _confluence_checks(d)[0]
+
+
+def confluence_scores(votes, blocked=None):
     """Count same-direction evidence; one real trigger is mandatory.
 
     The score is a signed count, not a probability. Ordinary trend alignment
@@ -342,6 +406,10 @@ def confluence_scores(votes):
     # Confirmed breakout or rejection is sufficient. A crossover by itself
     # still needs four aligned checks; opposing triggers are blocked.
     ready=(bull&~bear&(level_up|(up>=MIN_CONFLUENCE)))|(bear&~bull&(level_down|(down>=MIN_CONFLUENCE)))
+    # If a horizontal breakout collided with a live LTA/LTB, a simultaneous
+    # crossover must not bypass the filter and issue a signal on that candle.
+    if blocked is not None:
+        ready &= ~blocked
     return scores,ready
 
 
@@ -365,8 +433,8 @@ def strong_confluence(votes,direction):
 
 
 def assessment(d):
-    checks=confluence_votes(d)
-    scores,ready=confluence_scores(checks)
+    checks,blocked=_confluence_checks(d)
+    scores,ready=confluence_scores(checks,blocked)
     score=int(scores.iloc[-1])
     label="AGUARDAR"
     if bool(ready.iloc[-1]):
@@ -376,7 +444,8 @@ def assessment(d):
 
 def historical_check(d, minutes=None):
     # Use the same rule as the live monitor, with no future-candle information.
-    score,trigger_ready=confluence_scores(confluence_votes(d))
+    checks,blocked=_confluence_checks(d)
+    score,trigger_ready=confluence_scores(checks,blocked)
     next_move=np.sign(d.close.shift(-1)-d.open.shift(-1))
     # Cooldown is applied before judging outcomes, including ties.
     eligible=trigger_ready&next_move.notna()&(np.arange(len(d))>=34)
