@@ -162,6 +162,53 @@ def closed_candles(df, minutes, now=None):
     now = pd.Timestamp.now(tz="UTC") if now is None else now
     return df[df.datetime + pd.Timedelta(minutes=minutes) <= now].copy()
 
+def forming_candle(df, minutes, observed_at, now=None):
+    """Return only an actual provider bar that was incomplete when observed
+    AND still belongs to the current interval. Never promote it to history."""
+    now = pd.Timestamp.now(tz="UTC") if now is None else now
+    if df is None or df.empty or observed_at is None or observed_at > now:
+        return None
+    step = pd.Timedelta(minutes=minutes)
+    starts = df.datetime
+    current = df[(starts <= observed_at) & (observed_at < starts + step)
+                 & (starts <= now) & (now < starts + step)]
+    return current.tail(1).copy() if not current.empty else None
+
+def market_snapshot(df, minutes, requested_at, last_is_forming=False):
+    """Freeze closed bars at request start, retain the forming bar separately."""
+    return {"closed": closed_candles(df.iloc[:-1] if last_is_forming else df, minutes, requested_at),
+            "forming": forming_candle(df, minutes, requested_at, requested_at),
+            "observed_at": requested_at}
+
+def parse_twelve_quote(payload, minutes, observed_at):
+    """Validate genuine interval OHLC; don't invent ticks or use daily OHLC."""
+    if not isinstance(payload, dict):
+        raise ValueError("Resposta de cotação inválida.")
+    if str(payload.get("code")) == "429":
+        raise ProviderRateLimit("Limite do plano atingido.")
+    if payload.get("status") == "error":
+        raise ValueError("Cotação atual indisponível na fonte.")
+    if payload.get("is_market_open") is False:
+        return None
+    try:
+        opening = pd.Timestamp(int(payload["timestamp"]), unit="s", tz="UTC")
+        last_quote = pd.Timestamp(int(payload["last_quote_at"]), unit="s", tz="UTC")
+        step = pd.Timedelta(minutes=minutes)
+        if not opening <= last_quote <= observed_at < opening + step:
+            return None
+        row = {"datetime": opening, **{k: float(payload[k]) for k in OHLC}}
+        df = normalize(pd.DataFrame([row]), True)
+        if df.empty or not (df[OHLC] > 0).all().all():
+            return None
+        return df
+    except (KeyError, TypeError, ValueError, OverflowError):
+        return None
+
+def fetch_twelve_quote(symbol, minutes, api_key, observed_at):
+    interval = "1h" if minutes == 60 else str(minutes)+"min"
+    payload = get_json("https://api.twelvedata.com/quote", {"symbol": symbol, "interval": interval, "timezone": "UTC", "apikey": api_key})
+    return parse_twelve_quote(payload, minutes, observed_at)
+
 def freshness(df, minutes, now=None):
     now = pd.Timestamp.now(tz="UTC") if now is None else now
     if df.empty:
