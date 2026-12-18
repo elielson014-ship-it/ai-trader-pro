@@ -409,7 +409,7 @@ def confluence_scores(votes, blocked=None):
     # directional checks; _evaluate_rules also requires trend and candle
     # confirmation, so this does not manufacture an entry every interval.
     ready=(bull&~bear&(level_up|(up>=MIN_CONFLUENCE)))|(bear&~bull&(level_down|(down>=MIN_CONFLUENCE)))
-    ready |= (~bull & ~bear & ((up>=3)|(down>=3)))
+    ready |= (~bull & ~bear & (((up>=3)&(up>down))|((down>=3)&(down>up))))
     # If a horizontal breakout collided with a live LTA/LTB, a simultaneous
     # crossover must not bypass the filter and issue a signal on that candle.
     if blocked is not None:
