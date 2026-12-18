@@ -89,6 +89,7 @@ class AppIntegrationTest(unittest.TestCase):
         a.run(); self.clean(a); return a
     def clean(self,a): self.assertEqual([e.message for e in a.exception],[])
     def full_table(self,a): return next(df.value for df in a.dataframe if 'Abertura da vela alvo (Brasília)' in df.value.columns)
+    def overview(self,a): return next(df.value for df in a.dataframe if 'Vela-alvo até' in df.value.columns)
     def login(self,a,email=ADMIN,password='test-pass'):
         a.text_input[0].set_value(email); a.text_input[1].set_value(password)
         next(b for b in a.button if b.label=='Entrar').click().run(); self.clean(a); return a
@@ -101,10 +102,10 @@ class AppIntegrationTest(unittest.TestCase):
         self.assertEqual(self.backend.rows['new@example.invalid']['status'],'pending')
     def test_admin_monitor_alert_plot_compact_logout(self):
         a=self.login(self.app())
-        self.assertTrue(any('ALTA (CALL)' in x.value for x in a.success)); self.assertIn('BAIXA (PUT)', ' '.join(a.dataframe[0].value.Leitura))
+        self.assertTrue(any('ALTA (CALL)' in x.value for x in a.success)); self.assertIn('BAIXA (PUT)', ' '.join(self.overview(a).Leitura))
         plot=a.get('plotly_chart')[0]; spec=json.loads(plot.proto.spec)
         self.assertIn('VELA-ALVO',plot.proto.spec);self.assertTrue(spec['layout']['shapes']); self.assertTrue(any(t.get('name')=='Vela em formação' for t in spec['data']));self.assertTrue(a.toggle(key='monitor_auto_v41').value)
-        self.assertIn('Vela-alvo até',a.dataframe[0].value.columns); self.assertIn('Abertura da vela alvo (Brasília)',self.full_table(a).columns)
+        self.assertIn('Vela-alvo até',self.overview(a).columns); self.assertIn('Abertura da vela alvo (Brasília)',self.full_table(a).columns)
         before=self.fetch.call_count
         a.toggle(key='compact_monitor').set_value(True).run(); self.clean(a)
         self.assertIn('VELA-ALVO',a.get('plotly_chart')[0].proto.spec);self.assertEqual(self.fetch.call_count,before)
@@ -201,6 +202,22 @@ class AppIntegrationTest(unittest.TestCase):
         self.assertTrue(any('Último preço recebido' in m.label and m.value=='250' for m in a.metric))
         self.assertEqual(a.session_state.monitor_snapshot['fetched'][0][1]['closed'].close.iloc[-1],198)
         self.assertTrue(market.fetch_twelve_quote.called)
+    def test_terminal_chart_controls_and_live_price_marker(self):
+        a=self.login(self.app())
+        spec=json.loads(a.get('plotly_chart')[0].proto.spec)
+        layout=spec['layout']
+        self.assertEqual(layout['dragmode'],'pan')
+        self.assertTrue(layout['xaxis']['showspikes'])
+        self.assertEqual(layout['yaxis']['side'],'right')
+        self.assertGreaterEqual(layout['height'],550)
+        self.assertTrue(any(s.get('type')=='line' and s.get('yref')=='y' for s in layout['shapes']))
+        self.assertTrue(any('Fecha ' in item.get('text','') for item in layout['annotations']))
+        self.assertFalse(a.toggle(key='chart_overlays').value)
+        self.assertFalse(any(t.get('name')=='EMA 9' for t in spec['data']))
+        a.toggle(key='chart_overlays').set_value(True).run();self.clean(a)
+        spec=json.loads(a.get('plotly_chart')[0].proto.spec)
+        self.assertTrue(any(t.get('name')=='EMA 9' for t in spec['data']))
+        self.assertEqual(a.session_state.monitor_snapshot['fetched'][0][1]['closed'].close.iloc[-1],198)
     def test_stale_market(self):
         def stale(symbol,minutes,*args):
             df=candles(symbol,minutes);df['datetime']-=pd.Timedelta(hours=2);return df
