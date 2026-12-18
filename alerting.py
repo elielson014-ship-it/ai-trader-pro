@@ -2,6 +2,7 @@
 import pandas as pd
 
 MIN_CONFLUENCE = 4
+TOTAL_CONFLUENCES = 6
 
 LABELS = {'CALL': 'COMPRA (CALL) · viés de alta',
           'PUT': 'VENDA (PUT) · viés de baixa',
@@ -43,3 +44,4 @@ def target_timing(target, expires, recorded, now, timezone='America/Sao_Paulo'):
         'recorded': local_stamp(recorded),
         'delay': f'{(recorded-target).total_seconds():.1f} s'.replace('.', ','),
     }
+
