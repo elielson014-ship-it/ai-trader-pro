@@ -214,8 +214,9 @@ def market_snapshot(df, minutes, requested_at, last_is_forming=False):
         # confirmed final candle just because the next candle isn't present yet.
         confirmed=df.attrs["biquote_closed_times"]
         opened=df.attrs["biquote_open_times"]
-        closed_input=df[(~df.datetime.isin(opened)) &
-                        (df.datetime.isin(confirmed) | df.datetime.isin(closed_input.datetime))]
+        # Do not discard the final bar by position: provider flags and the
+        # interval end timestamp determine whether it is closed.
+        closed_input=df[~df.datetime.isin(opened)]
         forming_input=df[~df.datetime.isin(confirmed)]
     return {"closed": closed_candles(closed_input, minutes, requested_at),
             "forming": forming_candle(forming_input, minutes, requested_at, requested_at),
