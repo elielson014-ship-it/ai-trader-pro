@@ -1092,7 +1092,13 @@ elif page=="Monitor de mercado":
                     state=f"Histórico biquote atrasado ({lag} s); sem entrada validada"
                 display_reading=LABELS[direction]
                 if direction=="AGUARDAR" and technical_bias:
-                    display_reading=f"VIÉS DE {technical_bias} · SEM ENTRADA"
+                    # A confirmed closed-candle setup remains visible even when
+                    # the provider missed the narrow next-candle entry window.
+                    # Never mislabel a late setup as an executable NOW alert.
+                    trigger=trigger_description(technical_votes,"CALL" if score>0 else "PUT")
+                    display_reading=f"SINAL TÉCNICO DE {technical_bias} · SEM ENTRADA AGORA"
+                    if trigger:
+                        display_reading+=f" · {trigger}"
                 if source=="biquote" and not active:
                     # Distinguish a delayed provider candle from a strategy that
                     # has no validated pattern. Do not create an entry from
@@ -1167,8 +1173,8 @@ elif page=="Monitor de mercado":
                     elif opening_alert and direction=="PUT": st.error("↓ VENDA AGORA · PUT")
                     elif direction=="CALL": st.success(short[LABELS["CALL"]])
                     elif direction=="PUT": st.error(short[LABELS["PUT"]])
-                    elif row["Leitura"].startswith("VIÉS DE COMPRA"): st.info("↑ VIÉS DE COMPRA · SEM ENTRADA")
-                    elif row["Leitura"].startswith("VIÉS DE VENDA"): st.info("↓ VIÉS DE VENDA · SEM ENTRADA")
+                    elif row["Leitura"].startswith(("VIÉS DE COMPRA","SINAL TÉCNICO DE COMPRA")): st.info("↑ VIÉS DE COMPRA · SEM ENTRADA")
+                    elif row["Leitura"].startswith(("VIÉS DE VENDA","SINAL TÉCNICO DE VENDA")): st.info("↓ VIÉS DE VENDA · SEM ENTRADA")
                     else: st.warning("AGUARDAR")
                     if row["Fim da vela alvo (Brasília)"]!="—":
                         st.caption("Vela-alvo: "+row["Abertura da vela alvo (Brasília)"]+" — "+row["Fim da vela alvo (Brasília)"])
