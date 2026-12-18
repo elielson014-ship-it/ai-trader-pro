@@ -400,7 +400,7 @@ if page=="Monitor de mercado":
             extra=st.text_input("Adicionar símbolo não listado (opcional)",placeholder="Ex.: GBP/CHF ou IBM",key="extra_symbol_"+category).strip().upper()
             st.caption("Até 20 ativos; EUR/USD pode receber o fluxo de preços de teste. Os demais dependem das consultas REST: 1 minuto para um ativo ou 5 minutos em lista múltipla. A vela do gráfico pode usar uma consulta adicional por minuto. Limite compartilhado: 6 novas consultas/minuto e 720/24h. Desligue a atualização automática para poupar créditos. A fonte pode limitar antes disso.")
         else:
-            st.caption("Kraken: transmissão contínua de velas no gráfico; atualização visual de aproximadamente 1 segundo quando disponível. Histórico via REST, mais lento. Sem chave.")
+            st.caption("Kraken: recepção contínua de preços quando disponível; o gráfico é atualizado aproximadamente a cada 8 segundos para reduzir travamentos. Histórico via REST, mais lento. Sem chave.")
         st.markdown("**Usar ao lado da corretora**")
         st.caption("Abra cada página em uma janela própria. No Windows, use Win + ← e Win + → para dividir a tela. Recolha o menu lateral se precisar. O app não acessa contas nem executa ordens.")
         if source=="Twelve Data" and category=="Forex":
@@ -440,7 +440,7 @@ if page=="Monitor de mercado":
         st.info("Escolha pelo menos um ativo para analisar.")
         st.stop()
     streaming_allowed=auto and (source=="Kraken" or any(s in TWELVE_TRIAL for s in symbols))
-    @st.fragment(run_every=3 if streaming_allowed else 15)
+    @st.fragment(run_every=8 if streaming_allowed else 20)
     def monitor():
         # Keep the prior bounded permission recheck interval even with faster chart repaint.
         auth_key=(str(user.id),source)
@@ -476,7 +476,7 @@ if page=="Monitor de mercado":
         due=bool(new_selection or manual)
         if auto and not new_selection:
             checked=snapshot["checked_at"]
-            due=due or (cycle_now-checked).total_seconds()>=(12 if source=="Kraken" else 15)
+            due=due or (cycle_now-checked).total_seconds()>=(45 if source=="Kraken" else 30)
             if source=="Kraken":
                 due=due or bucket!=checked.floor(f"{minutes}min")
         if due:
