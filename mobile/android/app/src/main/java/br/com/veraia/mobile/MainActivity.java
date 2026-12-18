@@ -17,7 +17,7 @@ public class MainActivity extends Activity {
     private ValueCallback<Uri[]> upload;
     private static final int FILE_REQUEST=2001;
     private static final int CAMERA_REQUEST=2002;
-    private WebChromeClient.PermissionRequest pending;
+    private PermissionRequest pending;
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
         android.widget.LinearLayout root=new android.widget.LinearLayout(this);
