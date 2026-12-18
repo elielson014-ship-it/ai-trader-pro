@@ -272,27 +272,51 @@ def broker_chart(d, symbol, minutes, forming=None):
     data=[{"time":int(pd.Timestamp(r.datetime).timestamp()),"open":float(r.open),"high":float(r.high),"low":float(r.low),"close":float(r.close)} for r in bars.itertuples()]
     if not data: return False
     html="""<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"><style>
-html,body,#chart{margin:0;width:100%;height:100%;overflow:hidden;background:#0b1422}
-#label{position:absolute;top:8px;left:12px;color:#a8bdd4;font:600 12px system-ui;pointer-events:none;background:#101e30cc;padding:6px 10px;border-radius:6px}
-</style></head><body><div id="chart"></div><div id="label">__LABEL__</div>
+*{box-sizing:border-box}html,body{margin:0;height:100%;background:#090f1b;color:#d6e4f3;font-family:Arial,sans-serif;overflow:hidden}
+#terminal{display:flex;height:100%;width:100%}#tools{width:43px;flex-shrink:0;background:#0b1524;border-right:1px solid #1b2c40;display:flex;flex-direction:column;align-items:center;padding-top:15px;gap:17px}
+#tools button{background:none;border:0;color:#93a7bc;font-size:19px;cursor:pointer}#tools button:hover{color:#27d9ad}
+#middle{flex:1;min-width:0;display:flex;flex-direction:column}#top{height:45px;display:flex;align-items:center;gap:16px;padding:0 14px;background:#0c1726;border-bottom:1px solid #1b2c40;font-size:13px}
+#top strong{color:#e7f5ff}#top span{color:#8da5bd}#chartwrap{flex:1;position:relative;min-height:0}#chart{position:absolute;inset:0}
+#clock{position:absolute;right:75px;top:12px;color:#e1e9f5;background:#101b2cc9;padding:7px 9px;border-radius:5px;font-size:12px;pointer-events:none}
+#side{width:195px;background:#0e1929;border-left:1px solid #253449;padding:14px 10px;display:flex;flex-direction:column;gap:12px}
+#side h3{font-size:14px;margin:0 0 7px}#side .muted{font-size:11px;color:#91a7bf}#side .value{font-size:20px;font-weight:bold}#side .box{background:#142237;border-radius:7px;padding:11px}
+#side .source{color:#f0c77a;font-size:11px;line-height:1.5}
+@media(max-width:700px){#side{width:125px;padding:9px 6px}#side .value{font-size:15px}#tools{width:32px}#top{gap:8px;padding:0 7px;font-size:11px}}
+</style></head><body><div id="terminal"><div id="tools"><button title="Aproximar" id="zoomIn">＋</button><button title="Afastar" id="zoomOut">－</button><button title="Voltar ao preço atual" id="reset">⌖</button><button title="Cruzamento do cursor">┼</button></div>
+<div id="middle"><div id="top"><strong>V.E.R.A IA</strong><span>__LABEL__</span><span>Velas reais recebidas</span></div><div id="chartwrap"><div id="chart"></div><div id="clock">Sincronizando relógio...</div></div></div>
+<div id="side"><h3>Monitor de mercado</h3><div class="box"><div class="muted">Preço da última amostra</div><div class="value" id="price">—</div></div><div class="box"><div class="muted">Tempo restante da vela</div><div class="value" id="remaining">—</div></div><div class="box"><div class="muted">Horário Brasília</div><div class="value" id="time">—</div></div><div class="source">Fonte externa autorizada. Não sincronizado com a Hiove. Sem ordens de compra ou venda.</div></div></div>
 <script src="https://unpkg.com/lightweight-charts@4.2.3/dist/lightweight-charts.standalone.production.js"></script>
 <script>
+const data=__DATA__, period=__PERIOD__;
+const last=data[data.length-1];
+document.getElementById('price').textContent=last.close.toLocaleString('en-US',{maximumFractionDigits:8});
+function clockTick(){
+ const now=new Date(), sec=Math.max(0,period-Math.floor(now.getTime()/1000)%period);
+ const fmt=n=>String(n).padStart(2,'0');
+ const rem=fmt(Math.floor(sec/60))+':'+fmt(sec%60);
+ document.getElementById('remaining').textContent=rem;
+ document.getElementById('clock').textContent='Tempo da vela · '+rem;
+ document.getElementById('time').textContent=new Intl.DateTimeFormat('pt-BR',{timeZone:'America/Sao_Paulo',hour:'2-digit',minute:'2-digit',second:'2-digit',hour12:false}).format(now);
+}clockTick();setInterval(clockTick,250);
 if(window.LightweightCharts){
-const root=document.getElementById('chart');
-const chart=LightweightCharts.createChart(root,{width:root.clientWidth,height:root.clientHeight,
-layout:{background:{type:'solid',color:'#0b1422'},textColor:'#a8bdd4'},
-grid:{vertLines:{color:'#1b2a3c'},horzLines:{color:'#1b2a3c'}},
-rightPriceScale:{borderColor:'#304056',scaleMargins:{top:0.13,bottom:0.13}},
-timeScale:{borderColor:'#304056',timeVisible:true,secondsVisible:false,rightOffset:5},
-handleScroll:{mouseWheel:true,pressedMouseMove:true},handleScale:{mouseWheel:true,pinch:true}});
-const candles=chart.addCandlestickSeries({upColor:'#26c998',downColor:'#f05268',
-borderUpColor:'#26c998',borderDownColor:'#f05268',wickUpColor:'#26c998',wickDownColor:'#f05268'});
-candles.setData(__DATA__);chart.timeScale().setVisibleLogicalRange({from:Math.max(0,__COUNT__-42),to:__COUNT__+4});
-new ResizeObserver(()=>chart.resize(root.clientWidth,root.clientHeight)).observe(root);
-}else{document.getElementById('label').textContent='Biblioteca do gráfico indisponível; verifique a conexão.'}
+ const root=document.getElementById('chart');
+ const chart=LightweightCharts.createChart(root,{width:root.clientWidth,height:root.clientHeight,
+ layout:{background:{type:'solid',color:'#090f1b'},textColor:'#a8b8cb'},
+ grid:{vertLines:{color:'#142236'},horzLines:{color:'#142236'}},
+ rightPriceScale:{borderColor:'#253449',scaleMargins:{top:0.12,bottom:0.12}},
+ timeScale:{borderColor:'#253449',timeVisible:true,secondsVisible:false,rightOffset:5},
+ crosshair:{mode:LightweightCharts.CrosshairMode.Normal},
+ handleScroll:{mouseWheel:true,pressedMouseMove:true},handleScale:{mouseWheel:true,pinch:true}});
+ const candles=chart.addCandlestickSeries({upColor:'#00e69b',downColor:'#ff303c',borderUpColor:'#00e69b',borderDownColor:'#ff303c',wickUpColor:'#00e69b',wickDownColor:'#ff303c',priceLineVisible:true});
+ candles.setData(data);chart.timeScale().setVisibleLogicalRange({from:Math.max(0,data.length-48),to:data.length+4});
+ document.getElementById('zoomIn').onclick=()=>chart.timeScale().applyOptions({barSpacing:Math.min(55,chart.timeScale().options().barSpacing*1.3)});
+ document.getElementById('zoomOut').onclick=()=>chart.timeScale().applyOptions({barSpacing:Math.max(3,chart.timeScale().options().barSpacing/1.3)});
+ document.getElementById('reset').onclick=()=>chart.timeScale().scrollToRealTime();
+ new ResizeObserver(()=>chart.resize(root.clientWidth,root.clientHeight)).observe(root);
+}else{document.getElementById('clock').textContent='Biblioteca do gráfico indisponível.'}
 </script></body></html>"""
-    html=html.replace("__DATA__",json.dumps(data,separators=(",",":"))).replace("__LABEL__",symbol.replace("<","").replace(">","")[:30]+" · M"+str(minutes)+" · Fonte externa (não Hiove)").replace("__COUNT__",str(len(data)))
-    components.html(html,height=530,scrolling=False)
+    html=html.replace("__DATA__",json.dumps(data,separators=(",",":"))).replace("__PERIOD__",str(minutes*60)).replace("__LABEL__",symbol.replace("<","").replace(">","")[:30]+" · M"+str(minutes)+" · Fonte externa (não Hiove)").replace("__COUNT__",str(len(data)))
+    components.html(html,height=590,scrolling=False)
     return True
 
 def detail(d,symbol, minutes, active=True, historic=False, compact=False, live_direction=None,target_zone=None, simple=False, forming=None, closing_at=None, chart_key=None, overlays=True, forming_sampled=False):
