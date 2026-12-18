@@ -990,17 +990,20 @@ tick();setInterval(tick,250);
                 detail(d,selected,minutes,active,compact=compact,live_direction=direction,target_zone=zone,simple=True,forming=partial,
                        closing_at=closing_at,chart_key=f"terminal_{source}_{selected}_{minutes}_{compact}",overlays=overlays,source=source,forming_sampled=partial_sampled)
             with alerts_column:
-                st.markdown("**⏭️ Próxima vela · projeção**")
+                st.markdown("**🎯 Aviso da vela atual**")
                 if active and direction in ("CALL","PUT") and expiry is not None and now<expiry:
-                    next_open=expiry.tz_convert(BRASIL).strftime("%H:%M:%S")
+                    # The existing alert_direction check confirms that this is
+                    # the candle currently in progress, not the future candle.
                     if direction=="CALL":
-                        st.success("🟢 POSSÍVEL COMPRA NA PRÓXIMA VELA")
+                        st.success("🟢 COMPRE AGORA · SINAL TÉCNICO CALL")
                     else:
-                        st.error("🔴 POSSÍVEL VENDA NA PRÓXIMA VELA")
-                    st.caption("Próxima abertura teórica: "+next_open+" (Brasília).")
-                    st.caption("Projeção baseada no viés atual; não é sinal confirmado nem momento exato de entrada.")
+                        st.error("🔴 VENDA AGORA · SINAL TÉCNICO PUT")
+                    st.caption("Leitura válida somente até "+expiry.tz_convert(BRASIL).strftime("%H:%M:%S")+" (Brasília).")
+                    st.caption("Aviso exibido durante a vela em andamento, não no instante exato de abertura. Não é ordem nem garantia de resultado.")
+                    st.markdown("**⏭️ Possível direção da próxima vela**")
+                    st.caption("🟣 Possível "+("COMPRA" if direction=="CALL" else "VENDA")+" · projeção não confirmada. Reavaliar quando a próxima vela começar.")
                 else:
-                    st.warning("🟡 AGUARDAR · sem projeção válida")
+                    st.warning("🟡 AGUARDAR · sem sinal técnico atual válido")
                 st.divider()
                 st.markdown("**🔔 Outros ativos**")
                 st.caption("Clique no sinal para abrir o gráfico.")
