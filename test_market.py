@@ -1,7 +1,7 @@
 import unittest
 import pandas as pd
 from market import (closed_candles, freshness, indicators, assessment,
-                    candles_from_kraken, candles_from_twelve, parse_forex_catalog, fetch_forex_catalog, CATALOG, market_snapshot, forming_candle, parse_twelve_quote, confluence_votes, TRIGGER_BREAKOUT, TRIGGER_CROSS, trigger_description)
+                    candles_from_kraken, candles_from_twelve, parse_forex_catalog, fetch_forex_catalog, CATALOG, market_snapshot, forming_candle, parse_twelve_quote, confluence_votes, TRIGGER_BREAKOUT, TRIGGER_CROSS, TRIGGER_REJECTION, trigger_description, strong_confluence)
 from unittest.mock import patch
 class MarketTest(unittest.TestCase):
     def setUp(self):
@@ -85,6 +85,35 @@ class MarketTest(unittest.TestCase):
         self.assertEqual((label,score),("VIÉS DE BAIXA",-5))
         self.assertEqual(votes[TRIGGER_CROSS],-1)
         self.assertEqual(votes[TRIGGER_BREAKOUT],0)
+    def test_breakout_alone_and_strong_combination(self):
+        d=self.setup_rule_candles()
+        d.loc[39,["high","close","RSI 14","MACD"]]=[103.4,103.0,50,0.0]
+        label,score,votes=assessment(d)
+        self.assertEqual((label,score),("VIÉS DE ALTA",3))
+        self.assertFalse(strong_confluence(votes,"CALL"))
+        d.loc[38,"EMA 9"]=96
+        label,score,votes=assessment(d)
+        self.assertEqual((label,score),("VIÉS DE ALTA",4))
+        self.assertTrue(strong_confluence(votes,"CALL"))
+    def test_support_resistance_rejection_and_invalid_touch(self):
+        d=self.setup_rule_candles()
+        d.loc[39,["open","close","low","high","RSI 14","MACD"]]=[99.6,100.5,98.1,100.8,50,0.0]
+        label,score,votes=assessment(d)
+        self.assertEqual(label,"VIÉS DE ALTA")
+        self.assertEqual(votes[TRIGGER_REJECTION],1)
+        self.assertEqual(votes[TRIGGER_BREAKOUT],0)
+        self.assertEqual(trigger_description(votes,"CALL"),"Toque e rejeição do suporte")
+        d.loc[39,["open","close","low","high"]]=[100.6,99.6,99.3,102.0]
+        label,score,votes=assessment(d)
+        self.assertEqual(label,"VIÉS DE BAIXA")
+        self.assertEqual(votes[TRIGGER_REJECTION],-1)
+        self.assertEqual(trigger_description(votes,"PUT"),"Toque e rejeição da resistência")
+        # A touch without a substantial rejection wick does not qualify.
+        d.loc[39,["open","close","low","high"]]=[101.9,100.1,99.3,102.0]
+        self.assertEqual(assessment(d)[0],"AGUARDAR")
+        # Rejecting both extremes in the same wide candle is ambiguous.
+        d.loc[39,["open","close","low","high"]]=[100.6,99.6,98.0,102.0]
+        self.assertEqual(assessment(d)[0],"AGUARDAR")
     def test_conflicting_triggers_are_blocked(self):
         d=self.setup_rule_candles()
         d.loc[39,["close","low","high"]]=[97.0,96.8,100.1]
