@@ -962,6 +962,18 @@ tick();setInterval(tick,250);
                 detail(d,selected,minutes,active,compact=compact,live_direction=direction,target_zone=zone,simple=True,forming=partial,
                        closing_at=closing_at,chart_key=f"terminal_{source}_{selected}_{minutes}_{compact}",overlays=overlays,source=source,forming_sampled=partial_sampled)
             with alerts_column:
+                st.markdown("**⏭️ Próxima vela · projeção**")
+                if active and direction in ("CALL","PUT") and expiry is not None and now<expiry:
+                    next_open=expiry.tz_convert(BRASIL).strftime("%H:%M:%S")
+                    if direction=="CALL":
+                        st.success("🟢 POSSÍVEL COMPRA NA PRÓXIMA VELA")
+                    else:
+                        st.error("🔴 POSSÍVEL VENDA NA PRÓXIMA VELA")
+                    st.caption("Próxima abertura teórica: "+next_open+" (Brasília).")
+                    st.caption("Projeção baseada no viés atual; não é sinal confirmado nem momento exato de entrada.")
+                else:
+                    st.warning("🟡 AGUARDAR · sem projeção válida")
+                st.divider()
                 st.markdown("**🔔 Outros ativos**")
                 st.caption("Clique no sinal para abrir o gráfico.")
                 if opportunities:
@@ -977,6 +989,7 @@ tick();setInterval(tick,250);
                                       help="Abrir gráfico de "+asset,
                                       on_click=lambda chosen=asset: st.session_state.update({"detail_"+source+"_"+category:chosen}))
                             st.caption("Confluência "+alert_row["Confluência"]+" · até "+alert_row["Fim da vela alvo (Brasília)"])
+                            st.caption("Próxima vela: possível "+("COMPRA" if direction_alert=="CALL" else "VENDA")+" (projeção não confirmada)")
                     if len(opportunities)==1 and opportunities[0]["Ativo"]==selected:
                         st.caption("Sem outros ativos com sinal ativo.")
                 else:
