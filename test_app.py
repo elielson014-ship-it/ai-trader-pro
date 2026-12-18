@@ -79,7 +79,8 @@ class AppIntegrationTest(unittest.TestCase):
         self.auth_mock=patch('supabase.create_client',side_effect=self.backend.client)
         self.market_mock=patch('market.fetch_market',side_effect=candles)
         self.catalog_mock=patch('market.fetch_forex_catalog',return_value=[{'symbol':p,'base':'','quote':'','group':'Major'} for p in market.CATALOG['Forex']])
-        for m in (self.auth_mock,self.market_mock,self.catalog_mock):
+        self.quote_mock=patch('market.fetch_twelve_quote',return_value=None)
+        for m in (self.auth_mock,self.market_mock,self.catalog_mock,self.quote_mock):
             m.start(); self.addCleanup(m.stop)
         self.fetch=market.fetch_market
     def app(self,license=False):
@@ -102,7 +103,7 @@ class AppIntegrationTest(unittest.TestCase):
         a=self.login(self.app())
         self.assertTrue(any('ALTA (CALL)' in x.value for x in a.success)); self.assertIn('BAIXA (PUT)', ' '.join(a.dataframe[0].value.Leitura))
         plot=a.get('plotly_chart')[0]; spec=json.loads(plot.proto.spec)
-        self.assertIn('VELA-ALVO',plot.proto.spec);self.assertTrue(spec['layout']['shapes'])
+        self.assertIn('VELA-ALVO',plot.proto.spec);self.assertTrue(spec['layout']['shapes']); self.assertTrue(any(t.get('name')=='Vela em formação' for t in spec['data']));self.assertTrue(a.toggle(key='monitor_auto_v41').value)
         self.assertIn('Vela-alvo até',a.dataframe[0].value.columns); self.assertIn('Abertura da vela alvo (Brasília)',self.full_table(a).columns)
         before=self.fetch.call_count
         a.toggle(key='compact_monitor').set_value(True).run(); self.clean(a)
@@ -185,6 +186,21 @@ class AppIntegrationTest(unittest.TestCase):
         a.secrets['TWELVE_DATA_API_KEY']=''
         a.selectbox(key='simple_market').set_value('Forex').run(); self.clean(a)
         self.assertTrue(any('TWELVE_DATA_API_KEY' in i.value for i in a.info))
+    def test_forming_quote_separate_from_closed_indicators(self):
+        def closed_only(symbol,minutes,*args):
+            return candles(symbol,minutes).iloc[:-1]
+        def quote(symbol,minutes,key,observed_at):
+            df=candles(symbol,minutes).tail(1).copy()
+            df.loc[:,['open','high','low','close']]=[200,251,199,250]
+            return df
+        self.fetch.side_effect=closed_only
+        market.fetch_twelve_quote.side_effect=quote
+        a=self.login(self.app());a.selectbox(key='simple_market').set_value('Forex').run();self.clean(a)
+        spec=json.loads(a.get('plotly_chart')[0].proto.spec)
+        self.assertTrue(any(t.get('name')=='Vela em formação' for t in spec['data']))
+        self.assertTrue(any('Último preço recebido' in m.label and m.value=='250' for m in a.metric))
+        self.assertEqual(a.session_state.monitor_snapshot['fetched'][0][1]['closed'].close.iloc[-1],198)
+        self.assertTrue(market.fetch_twelve_quote.called)
     def test_stale_market(self):
         def stale(symbol,minutes,*args):
             df=candles(symbol,minutes);df['datetime']-=pd.Timedelta(hours=2);return df
