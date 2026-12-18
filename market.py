@@ -147,7 +147,34 @@ def candles_from_twelve(payload):
         raise ValueError("Formato de velas inesperado da Twelve Data.")
     return normalize(pd.DataFrame(payload["values"]), True)
 
+def candles_from_biquote(payload):
+    """Parse the provider's newest-first OHLC envelope; no fabricated bars."""
+    if not isinstance(payload, dict) or not isinstance(payload.get("bars"), list):
+        raise ValueError("Resposta de velas biquote inválida.")
+    records=[]
+    for bar in payload["bars"]:
+        if not isinstance(bar,dict): continue
+        try:
+            records.append({"datetime":bar["openTime"],
+                            **{name:float(bar[name]) for name in OHLC},
+                            "is_open":bool(bar.get("isOpen",False))})
+        except (KeyError,TypeError,ValueError): continue
+    if not records: raise ValueError("Sem velas disponíveis na biquote para este ativo.")
+    df=pd.DataFrame(records)
+    # Keep the current provider candle separate from the closed history.
+    opened=set(df.loc[df.is_open,"datetime"])
+    normalized=normalize(df.drop(columns=["is_open"]),True)
+    normalized.attrs["biquote_open_times"]=opened
+    return normalized.tail(150)
+
+
 def fetch_market(symbol, minutes, source, api_key=""):
+    if source == "biquote":
+        if not re.fullmatch(r"[A-Z]{3}/[A-Z]{3}",symbol):
+            raise ValueError("A fonte biquote neste modo aceita apenas pares Forex.")
+        interval={1:"1m",5:"5m",15:"15m",60:"1h"}.get(minutes)
+        if not interval: raise ValueError("Período indisponível na biquote.")
+        return candles_from_biquote(get_json("https://biquote.io/api/"+symbol.replace("/","")+"/ohlc",{"interval":interval,"limit":150}))
     if source == "Kraken":
         if symbol not in KRAKEN:
             raise ValueError("Kraken disponível somente para os pares de criptomoedas listados.")
