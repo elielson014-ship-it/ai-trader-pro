@@ -404,9 +404,12 @@ def confluence_scores(votes, blocked=None):
     levels=votes[[TRIGGER_BREAKOUT,TRIGGER_REJECTION]]
     level_up=levels.eq(1).any(axis=1)
     level_down=levels.eq(-1).any(axis=1)
-    # Confirmed breakout or rejection is sufficient. A crossover by itself
-    # still needs four aligned checks; opposing triggers are blocked.
+    # A confirmed breakout/rejection is sufficient. A crossover still needs
+    # four checks. A candle-pattern setup may qualify with three independent
+    # directional checks; _evaluate_rules also requires trend and candle
+    # confirmation, so this does not manufacture an entry every interval.
     ready=(bull&~bear&(level_up|(up>=MIN_CONFLUENCE)))|(bear&~bull&(level_down|(down>=MIN_CONFLUENCE)))
+    ready |= (~bull & ~bear & ((up>=3)|(down>=3)))
     # If a horizontal breakout collided with a live LTA/LTB, a simultaneous
     # crossover must not bypass the filter and issue a signal on that candle.
     if blocked is not None:
