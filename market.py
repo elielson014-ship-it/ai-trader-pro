@@ -6,7 +6,7 @@ import urllib.parse
 import urllib.error
 import numpy as np
 import pandas as pd
-from alerting import MIN_CONFLUENCE
+from alerting import MIN_CONFLUENCE, TOTAL_CONFLUENCES
 
 CATALOG = {
     # Reserva para falhas de rede; não representa cobertura confirmada do plano.
@@ -278,23 +278,83 @@ def indicators(df):
     d["Banda inferior"]=mid-2*sd
     return d
 
+BREAKOUT_LOOKBACK = 20
+TRIGGER_BREAKOUT = "Rompimento de suporte/resistência"
+TRIGGER_CROSS = "Cruzamento EMA 9 × EMA 21"
+
+
+def confluence_votes(d):
+    """Six signed checks, evaluated only on each closed candle and prior data."""
+    def vote(up, down):
+        return np.select([up, down], [1, -1], default=0)
+
+    c=d.close
+    # The signal candle is excluded from its own support/resistance calculation.
+    resistance=d.high.shift(1).rolling(BREAKOUT_LOOKBACK, min_periods=BREAKOUT_LOOKBACK).max()
+    support=d.low.shift(1).rolling(BREAKOUT_LOOKBACK, min_periods=BREAKOUT_LOOKBACK).min()
+    spread=d["EMA 9"]-d["EMA 21"]
+    body=c-d.open
+    span=d.high-d.low
+    strong=(span>0)&(body.abs()>=span*0.5)
+    return pd.DataFrame({
+        TRIGGER_BREAKOUT:vote(c>resistance,c<support),
+        TRIGGER_CROSS:vote((spread.shift(1)<=0)&(spread>0),(spread.shift(1)>=0)&(spread<0)),
+        "Preço acima/abaixo das duas EMAs":vote((c>d["EMA 9"])&(c>d["EMA 21"]),(c<d["EMA 9"])&(c<d["EMA 21"])),
+        "Corpo da vela (≥ 50% da amplitude)":vote(strong&(body>0),strong&(body<0)),
+        "RSI 14 × 50":vote(d["RSI 14"]>50,d["RSI 14"]<50),
+        "MACD × linha de sinal":vote(d.MACD>d["Sinal MACD"],d.MACD<d["Sinal MACD"]),
+    },index=d.index)
+
+
+def confluence_scores(votes):
+    """Count same-direction evidence; one real trigger is mandatory.
+
+    The score is a signed count, not a probability. Ordinary trend alignment
+    without a fresh breakout or crossover cannot qualify.
+    """
+    assert votes.shape[1] == TOTAL_CONFLUENCES
+    up=votes.eq(1).sum(axis=1)
+    down=votes.eq(-1).sum(axis=1)
+    triggers=votes[[TRIGGER_BREAKOUT,TRIGGER_CROSS]]
+    bull=triggers.eq(1).any(axis=1)
+    bear=triggers.eq(-1).any(axis=1)
+    # If neither trigger fired, show the stronger background count for context,
+    # but never issue a signal. Conflicting triggers yield a neutral reading.
+    scores=pd.Series(np.select(
+        [bull&bear,bull,bear,up>down,down>up],
+        [0,up,-down,up,-down],default=0),index=votes.index)
+    ready=(bull&~bear&(up>=MIN_CONFLUENCE))|(bear&~bull&(down>=MIN_CONFLUENCE))
+    return scores,ready
+
+
+def trigger_description(votes, direction):
+    sign=1 if direction=="CALL" else -1 if direction=="PUT" else 0
+    if not sign:
+        return ""
+    names=[]
+    if votes.get(TRIGGER_BREAKOUT)==sign:
+        names.append("Rompimento de resistência" if sign>0 else "Rompimento de suporte")
+    if votes.get(TRIGGER_CROSS)==sign:
+        names.append("Cruzamento de alta EMA 9/21" if sign>0 else "Cruzamento de baixa EMA 9/21")
+    return " + ".join(names)
+
+
 def assessment(d):
-    a,b=d.iloc[-1],d.iloc[-2]
-    def vote(x,y): return int(x>y)-int(x<y)
-    votes={"EMA 9 × EMA 21":vote(a["EMA 9"],a["EMA 21"]), "MACD × sinal":vote(a.MACD,a["Sinal MACD"]), "RSI × 50":vote(a["RSI 14"],50), "Últimos fechamentos":vote(a.close,b.close)}
-    score=sum(votes.values())
-    return ("VIÉS DE ALTA" if score>=MIN_CONFLUENCE else "VIÉS DE BAIXA" if score<=-MIN_CONFLUENCE else "AGUARDAR"), score, votes
+    checks=confluence_votes(d)
+    scores,ready=confluence_scores(checks)
+    score=int(scores.iloc[-1])
+    label="AGUARDAR"
+    if bool(ready.iloc[-1]):
+        label="VIÉS DE ALTA" if score>0 else "VIÉS DE BAIXA"
+    return label,score,{name:int(value) for name,value in checks.iloc[-1].items()}
+
 
 def historical_check(d, minutes=None):
-    # Each reading uses only indicators available on the prior candle.
-    up= (d["EMA 9"]>d["EMA 21"]).astype(int)-(d["EMA 9"]<d["EMA 21"]).astype(int)
-    mac=(d.MACD>d["Sinal MACD"]).astype(int)-(d.MACD<d["Sinal MACD"]).astype(int)
-    r=(d["RSI 14"]>50).astype(int)-(d["RSI 14"]<50).astype(int)
-    p=np.sign(d.close.diff()).fillna(0)
-    score=up+mac+r+p
+    # Use the same rule as the live monitor, with no future-candle information.
+    score,trigger_ready=confluence_scores(confluence_votes(d))
     next_move=np.sign(d.close.shift(-1)-d.open.shift(-1))
     # Cooldown is applied before judging outcomes, including ties.
-    eligible=(score.abs()>=MIN_CONFLUENCE)&next_move.notna()&(np.arange(len(d))>=34)
+    eligible=trigger_ready&next_move.notna()&(np.arange(len(d))>=34)
     dated=minutes is not None and "datetime" in d.columns
     if dated:
         step=pd.Timedelta(minutes=minutes)
@@ -312,3 +372,4 @@ def historical_check(d, minutes=None):
     counts=int(active.sum())
     hits=int((active&(np.sign(score)==next_move)).sum())
     return hits, counts
+
