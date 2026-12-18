@@ -21,6 +21,7 @@ from persistence import AccountStore, clean_preferences, pref_key, merge_history
 from streaming import LiveFeed, TWELVE_TRIAL
 from mobile_camera import show_camera_analysis
 from memberships import KEY as MEMBERSHIP_KEY, PRICE_BRL, access_status, plan_of, can_trial, grant as grant_membership
+from academy_payments import PRODUCT, DESCRIPTION, APP_URL, valid_payment_link, payment_message, estimated_receipt
 from market import ProviderRateLimit, CATALOG, KRAKEN, INTERVALS, fetch_market, fetch_forex_catalog, closed_candles, freshness, indicators, assessment, historical_check, market_snapshot, forming_candle, fetch_twelve_quote, trigger_description, strong_confluence
 
 st.set_page_config(page_title="V.E.R.A IA", page_icon="🔮", layout="wide", initial_sidebar_state="expanded")
@@ -178,7 +179,7 @@ if not user:
                         create_client(URL,ANON).auth.sign_up({"email":email2.strip(),"password":p1})
                         st.success("Solicitação recebida. Confirme seu e-mail, se solicitado, e aguarde a liberação da demonstração.")
                     except Exception: st.error("Não foi possível concluir o cadastro.")
-        st.caption("Produto educacional em fase de validação. Sem conexão com corretoras, recomendações de operações reais ou promessa de rendimento. • Versão 5.7")
+        st.caption("Produto educacional em fase de validação. Sem conexão com corretoras, recomendações de operações reais ou promessa de rendimento. • Versão 5.8")
     st.stop()
 
 email=(getattr(user,"email","") or "").lower()
@@ -334,7 +335,7 @@ with st.sidebar:
             st.warning("Há alterações não salvas. Tente sincronizar antes de sair.")
             st.button("Sair sem salvar",on_click=logout,args=(True,),width="stretch")
         st.button("Sair",on_click=logout,width="stretch")
-    st.caption("V.E.R.A IA · Versão 5.7")
+    st.caption("V.E.R.A IA · Versão 5.8")
 remember_monitor_settings()
 
 def chart(d, title, compact=False, target_zone=None, forming=None, minutes=None,
@@ -1690,7 +1691,7 @@ elif page=="Análise CSV":
 
 elif page=="Administração" and is_admin:
     hero("Administração","Gerencie as demonstrações e os acessos da Academy.")
-    tab_accounts,tab_marketing=st.tabs(["Cadastros e acessos","Divulgação"])
+    tab_accounts,tab_marketing,tab_payment=st.tabs(["Cadastros e acessos","Divulgação","Pagamentos"])
     with tab_accounts:
         st.caption("Liberação manual. Nenhuma cobrança, renovação automática ou integração de pagamento está ativa.")
         try:
@@ -1781,6 +1782,44 @@ elif page=="Administração" and is_admin:
         st.markdown("**Checklist antes de cobrar**")
         st.markdown("- Testar com pequenos grupos e confirmar a qualidade do serviço.\n- Verificar enquadramento legal, direitos de dados e aceitação da plataforma de pagamentos.\n- Definir condições de acesso, cancelamento, privacidade e suporte.\n- Configurar checkout e confirmação segura do pagamento; não há cobrança ativa nesta versão.")
         st.info("Preço de lançamento previsto: "+PRICE_BRL+"/mês. Não prometa resultado financeiro.")
+
+    with tab_payment:
+        st.subheader("Recebimento por link — preparação")
+        st.info("Cobranças desativadas na Academy. Esta área apenas prepara instruções e mensagens; não movimenta dinheiro, publica checkout ou libera contas automaticamente.")
+        st.markdown("**1. Confirme a aceitação do produto**")
+        st.caption("Antes de cobrar, confirme com o Mercado Pago a elegibilidade da edição estritamente educacional. Valide também o enquadramento legal, os direitos de uso e as condições de privacidade, suporte e cancelamento.")
+        st.link_button("Conhecer link de pagamento do Mercado Pago","https://www.mercadopago.com.br/ferramentas-para-vender/link-de-pagamento",width="stretch")
+        st.markdown("Mensagem de consulta à plataforma (copie somente se desejar enviar):")
+        st.code("Olá! Gostaria de confirmar se posso receber por link de pagamento para o produto V.E.R.A IA Academy. Trata-se de software educacional de leitura de velas fictícias e indicadores históricos, sem sinais de negociação ao vivo, conexão com corretoras, apostas ou promessas de rendimento. O monitor privado do administrador não faz parte do produto oferecido. O acesso educacional custa R$ 29,90 por 30 dias, sem renovação automática. Página pública: "+APP_URL+" A atividade é elegível? Há exigências específicas para cadastro, reembolso ou apresentação do produto?",language=None)
+        st.markdown("**2. Prepare a cobrança de 30 dias**")
+        st.caption("Somente após as verificações acima: no Mercado Pago, abra Cobrar → Link de pagamento → Criar novo. Confira se o valor é R$ 29,90, em reais, e o pagamento é único.")
+        st.code(PRODUCT,language=None)
+        st.code(DESCRIPTION,language=None)
+        st.markdown("**3. Simule o valor recebido**")
+        q,fee=st.columns(2)
+        quantity=q.number_input("Clientes pagantes (simulação)",min_value=1,max_value=10000,value=10,step=1,key="vera_payment_customers")
+        rate=fee.number_input("Taxa por venda (%) — informe a da sua conta",min_value=0.,max_value=100.,value=0.99,step=.01,key="vera_payment_fee")
+        gross,fees,net=estimated_receipt(quantity,rate)
+        def brl(n): return "R$ "+f"{n:,.2f}".replace(",","_").replace(".",",").replace("_",".")
+        a,b,c=st.columns(3)
+        a.metric("Receita bruta",brl(gross))
+        b.metric("Taxas estimadas",brl(fees))
+        c.metric("Após taxas estimadas",brl(net))
+        st.caption("Cenário ilustrativo, não previsão de vendas. A taxa de 0,99% é um exemplo do Pix anunciado; confira as taxas reais. Não inclui impostos, reembolsos, custos fixos ou outras tarifas.")
+        st.markdown("**4. Prepare mensagem individual (não enviada automaticamente)**")
+        eligible=st.checkbox("Confirmei a aceitação do produto no meio de pagamento; as verificações legais, as condições de venda e o canal de suporte estão definidos.",key="vera_payment_ready")
+        link=st.text_input("Link curto de cobrança gerado na sua conta Mercado Pago",placeholder="https://mpago.la/...",disabled=not eligible,key="vera_payment_link")
+        if eligible and link:
+            if not valid_payment_link(link):
+                st.warning("Use o link curto oficial mpago.la ou mpago.br, sem parâmetros. Se sua conta fornecer outro formato, confira com o provedor.")
+            else:
+                st.caption("Confira no seu painel o beneficiário, o valor e a cobrança antes de compartilhar; o formato do link não comprova sua autenticidade ou titularidade.")
+                st.code(payment_message(link),language=None)
+        st.markdown("**5. Confirme e libere manualmente**")
+        st.markdown("""1. Confira a transação como aprovada no painel do Mercado Pago, o valor e o cliente correspondente. Não confie apenas em imagens de comprovantes.
+2. Registre o identificador da transação em seu controle de vendas e evite liberar duas vezes pelo mesmo pagamento.
+3. Abra **Cadastros e acessos**, selecione o e-mail correto e utilize **Liberar / renovar 30 dias**. Se houver saldo de dias, o novo período é somado ao anterior.""")
+        st.caption("Esta edição não consulta o Mercado Pago, não registra transações e não cobra nada. Nenhum código ou credencial de pagamento é necessário.")
 
 elif not is_admin:
     hero("Guia de estudo","Conceitos básicos de análise gráfica, sem recomendar operações.")

@@ -137,6 +137,21 @@ class AcademyTests(unittest.TestCase):
         blocked=self.app(CLIENT)
         self.assertTrue(any("bloqueado" in e.value.lower() for e in blocked.error))
         self.assertFalse(blocked.radio)
+    def test_admin_payment_preparation_only(self):
+        admin=self.app(ADMIN)
+        admin.radio(key="vera_navigation").set_value("Administração").run();self.clean(admin)
+        self.assertIn("Pagamentos",[t.label for t in admin.tabs])
+        self.assertTrue(admin.text_input(key="vera_payment_link").disabled)
+        self.assertTrue(any(m.label=="Após taxas estimadas" and m.value=="R$ 296,00" for m in admin.metric))
+        admin.checkbox(key="vera_payment_ready").set_value(True).run(); self.clean(admin)
+        admin.text_input(key="vera_payment_link").set_value("https://evil.example/abc").run(); self.clean(admin)
+        self.assertTrue(any("link curto oficial" in w.value for w in admin.warning))
+        admin.text_input(key="vera_payment_link").set_value("https://mpago.la/Example123").run(); self.clean(admin)
+        self.assertTrue(any("https://mpago.la/Example123" in x.value for x in admin.code))
+        self.assertEqual(self.backend.rows[CLIENT]["app_metadata"],{})
+        public=self.app()
+        self.assertFalse(any(t.label=="Pagamentos" for t in public.tabs))
+        self.assertFalse(public.get("link_button"))
     def test_expired_and_csv_recent_block(self):
         self.backend.rows[CLIENT]["app_metadata"]={KEY:grant({},"trial",datetime.now(timezone.utc)-timedelta(days=8))}
         expired=self.app(CLIENT)
