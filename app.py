@@ -849,6 +849,9 @@ if page=="Monitor de mercado":
                             st.caption("Confluência: "+row["Confluência"])
                             st.caption("Vela-alvo até: "+row["Fim da vela alvo (Brasília)"])
                             st.caption("Leitura técnica; não indica execução imediata.")
+                            st.button("📈 Abrir gráfico de "+asset, key="open_opportunity_"+source+"_"+category+"_"+str(minutes)+"_"+asset,
+                                      use_container_width=True,
+                                      on_click=lambda chosen=asset: st.session_state.update({"detail_"+source+"_"+category:chosen}))
         else:
             st.info("🟡 AGUARDAR — nenhum ativo acompanhado apresenta sinal técnico válido nesta consulta.")
         if not auto:
