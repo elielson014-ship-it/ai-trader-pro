@@ -1036,6 +1036,18 @@ elif page=="Monitor de mercado":
                 d,calculation_error=snapshot["calculations"][symbol]
                 if calculation_error: raise ValueError(calculation_error)
                 technical_label,score,technical_votes,confirmation,neutral_closed=assessment(d,minutes,with_confirmation=True,with_neutral=True)
+                # Show the most recent confirmed setup as history, even when
+                # the polling interval missed its live entry window. Never
+                # promote this historical setup to an executable alert.
+                recent_setup=None
+                if source=="biquote" and technical_label=="AGUARDAR" and len(d)>=60:
+                    for offset in range(1,min(7,len(d)-54)):
+                        past=d.iloc[:-offset]
+                        if len(past)<54: break
+                        past_label,past_score,past_votes=assessment(past,minutes)
+                        if past_label!="AGUARDAR":
+                            recent_setup=(past_score,past_votes,past.datetime.iloc[-1])
+                            break
                 last_start=d.datetime.iloc[-1]
                 reading_now=pd.Timestamp.now(tz="UTC")
                 direction,expiry=alert_direction(score,last_start,minutes,reading_now,queued=bool(queued),qualified=technical_label!="AGUARDAR")
@@ -1091,6 +1103,14 @@ elif page=="Monitor de mercado":
                     lag=max(0,int((reading_now-target).total_seconds()))
                     state=f"Histórico biquote atrasado ({lag} s); sem entrada validada"
                 display_reading=LABELS[direction]
+                if direction=="AGUARDAR" and not technical_bias and recent_setup:
+                    past_score,past_votes,past_stamp=recent_setup
+                    side="COMPRA" if past_score>0 else "VENDA"
+                    trigger=trigger_description(past_votes,"CALL" if past_score>0 else "PUT")
+                    display_reading=f"ÚLTIMO SINAL TÉCNICO: {side} · HISTÓRICO, NÃO ENTRAR AGORA"
+                    if trigger:
+                        display_reading+=f" · {trigger}"
+                    state=f"Configuração confirmada na vela de {past_stamp.tz_convert(BRASIL).strftime('%H:%M')} (histórico)"
                 if direction=="AGUARDAR" and technical_bias:
                     # A confirmed closed-candle setup remains visible even when
                     # the provider missed the narrow next-candle entry window.
