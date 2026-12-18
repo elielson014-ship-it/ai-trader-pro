@@ -15,7 +15,7 @@ LOCK = RLock()
 PREF_KEYS = {"simple_market","monitor_period","monitor_auto_v41","monitor_sound",
              "chart_overlays","catalog_show","vera_portable_enabled","vera_navigation"}
 PREF_PREFIXES = ("selection_","detail_","monitor_source_","extra_symbol_")
-TIME_FIELDS = ("target","Registro UTC","Vela avaliada UTC","Leitura observada UTC","Aviso de abertura UTC")
+TIME_FIELDS = ("target","Registro UTC","Vela avaliada UTC","Leitura observada UTC","Aviso de abertura UTC","Rearme UTC")
 TEXT_FIELDS = ("Fonte","Ativo","Leitura","Direção observada","Avaliação","Gatilho","Regra","Força","Tendência","Padrão de candle")
 NUMBER_FIELDS = ("Minutos","Confluência","Confluências possíveis")
 RESULTS = {"Pendente","Sem vela correspondente","Acerto","Erro","Empate"}
@@ -61,6 +61,8 @@ def decode_record(raw):
         raise ValueError("Registro de sinal inválido")
     target=item["target"]
     item["Vela avaliada UTC"]=target
+    if item.get("Rearme UTC") is not None and (pd.isna(item["Rearme UTC"]) or item["Rearme UTC"]<target):
+        item.pop("Rearme UTC",None)
     return (item["Fonte"],item["Ativo"],item["Minutos"],target),item
 
 
@@ -91,7 +93,7 @@ def merge_history(saved, incoming):
         if previous["Leitura"]!=new["Leitura"]:
             continue
         result=dict(previous)
-        for field in ("Leitura observada UTC","Aviso de abertura UTC"):
+        for field in ("Leitura observada UTC","Aviso de abertura UTC","Rearme UTC"):
             if new.get(field) is not None and (result.get(field) is None or new[field]<result[field]):
                 result[field]=new[field]
         if previous["Avaliação"] not in ("Acerto","Erro","Empate"):
