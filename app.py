@@ -825,6 +825,38 @@ if page=="Monitor de mercado":
         overview=ranking[["Ativo","Leitura","Fim da vela alvo (Brasília)","Dados"]].copy()
         overview["Leitura"]=overview["Leitura"].map(lambda value:short.get(value,value))
         overview=overview.rename(columns={"Fim da vela alvo (Brasília)":"Vela-alvo até","Dados":"Situação"})
+        # Prominent alerts for every watched asset, not just the selected chart.
+        opportunities=[row for row in rows if row["Ativo"] in details
+                       and details[row["Ativo"]][1]
+                       and details[row["Ativo"]][2] in ("CALL","PUT")
+                       and details[row["Ativo"]][3] is not None
+                       and now<details[row["Ativo"]][3]]
+        st.markdown("### 🔔 Oportunidades nos ativos acompanhados")
+        if opportunities:
+            st.caption(f"{len(opportunities)} ativo(s) com leitura técnica ativa entre {len(symbols)} acompanhados. Atualização do histórico conforme a fonte.")
+            for start in range(0,len(opportunities),3):
+                cols=st.columns(min(3,len(opportunities)-start))
+                for col,row in zip(cols,opportunities[start:start+3]):
+                    asset=row["Ativo"]
+                    direction=details[asset][2]
+                    with col:
+                        with st.container(border=True):
+                            st.markdown(f"**{asset} · M{minutes}**")
+                            if direction=="CALL":
+                                st.success("🟢 COMPRA · CALL")
+                            else:
+                                st.error("🔴 VENDA · PUT")
+                            st.caption("Confluência: "+row["Confluência"])
+                            st.caption("Vela-alvo até: "+row["Fim da vela alvo (Brasília)"])
+                            st.caption("Leitura técnica; não indica execução imediata.")
+        else:
+            st.info("🟡 AGUARDAR — nenhum ativo acompanhado apresenta sinal técnico válido nesta consulta.")
+        if not auto:
+            st.caption("Ative a atualização automática para receber novas leituras sem clicar em Atualizar análise.")
+        elif source=="biquote":
+            st.caption("A lista de oportunidades é reavaliada com o histórico consultado (~60 s); as velas do gráfico se movem mais frequentemente. Alertas não são tick a tick.")
+        if new_readings:
+            st.caption("Novas leituras registradas nesta atualização: "+", ".join(asset+" ("+direction+")" for asset,direction in new_readings))
         if details:
             selector,indicator_control=st.columns([2,1],vertical_alignment="center")
             if len(details)>1:
