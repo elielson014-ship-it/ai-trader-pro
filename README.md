@@ -1,4 +1,4 @@
-# AI TRADER PRO · Terminal v3.5
+# V.E.R.A IA · Versão 4.0
 
 Painel educacional de análise técnica com login privado, aprovação administrativa, monitor multiativo e arquivos CSV. Não é um modelo preditivo treinado nem executa operações.
 
@@ -51,3 +51,8 @@ Os alertas direcionais exibem abertura e fechamento teóricos da vela-alvo, data
 
 ## Revisão v3.5
 Foram adicionados testes de interface Streamlit com autenticação e fontes simuladas (sem dados de contas externas). Eles percorrem login inválido/cadastro, sessões aprovadas/pendentes/bloqueadas, permissões de dados, aprovação/bloqueio administrativo, monitor, gráfico e área-alvo, modo compacto, 20 ativos e fila, dados antigos, simulador e CSVs válidos/inválidos. Respostas malformadas de provedores passaram a gerar mensagens de indisponibilidade. Históricos com horários inválidos ou nomes de coluna duplicados são rejeitados; o cálculo histórico com horários exclui lacunas entre velas da temporalidade escolhida. Importações limitadas a 5 MB; no simulador, até as 5.000 velas válidas mais recentes. Controles atualizados para a API de largura do Streamlit. Framework fixado na versão testada 1.68.0. Execute `python -m unittest discover -v` após instalar `requirements.txt`. Os testes não verificam contas e chaves reais de produção, nem desempenho financeiro.
+
+
+## Interface simplificada v4.0
+
+O menu principal apresenta Analisar mercado, Treinar (demo), Importar histórico, Como funciona e, para o administrador, Usuários. Na análise, selecione mercado, tempo da vela e ativos. Criptomoedas usam Kraken por padrão quando permitida; os outros mercados usam Twelve Data. É possível escolher outra fonte de criptomoedas, ativar sons, incluir símbolos personalizados e consultar o catálogo completo em Configurações avançadas. A tela mostra um resumo com alta (CALL), baixa (PUT) ou aguardar, estado dos dados, horário da vela-alvo e gráfico do ativo selecionado. Tabelas completas, indicadores e histórico ficam recolhidos. A atualização manual continua disponível e a atualização automática é opcional, respeitando a cota. Tela lado a lado reduz a largura e o gráfico; o treino possui um botão de início direto e configurações opcionais. O endereço da publicação, contas, permissões, fontes e regras de análise permanecem os mesmos.
