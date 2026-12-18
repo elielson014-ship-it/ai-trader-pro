@@ -157,14 +157,17 @@ def candles_from_biquote(payload):
         try:
             records.append({"datetime":bar["openTime"],
                             **{name:float(bar[name]) for name in OHLC},
-                            "is_open":bool(bar.get("isOpen",False))})
+                            "is_open":bar.get("isOpen") if isinstance(bar.get("isOpen"),bool) else None})
         except (KeyError,TypeError,ValueError): continue
     if not records: raise ValueError("Sem velas disponíveis na biquote para este ativo.")
     df=pd.DataFrame(records)
     # Keep the current provider candle separate from the closed history.
-    opened=set(df.loc[df.is_open,"datetime"])
+    flags=df["is_open"]
+    opened=set(pd.to_datetime(df.loc[flags==True,"datetime"],utc=True,errors="coerce",format="mixed").dropna())
+    confirmed=set(pd.to_datetime(df.loc[flags==False,"datetime"],utc=True,errors="coerce",format="mixed").dropna())
     normalized=normalize(df.drop(columns=["is_open"]),True)
     normalized.attrs["biquote_open_times"]=opened
+    normalized.attrs["biquote_closed_times"]=confirmed
     return normalized.tail(150)
 
 
@@ -203,8 +206,18 @@ def forming_candle(df, minutes, observed_at, now=None):
 
 def market_snapshot(df, minutes, requested_at, last_is_forming=False):
     """Freeze closed bars at request start, retain the forming bar separately."""
-    return {"closed": closed_candles(df.iloc[:-1] if last_is_forming else df, minutes, requested_at),
-            "forming": forming_candle(df, minutes, requested_at, requested_at),
+    closed_input=df.iloc[:-1] if last_is_forming else df
+    forming_input=df
+    if "biquote_closed_times" in df.attrs:
+        # The provider explicitly identifies closed/open bars. Do not drop a
+        # confirmed final candle just because the next candle isn't present yet.
+        confirmed=df.attrs["biquote_closed_times"]
+        opened=df.attrs["biquote_open_times"]
+        closed_input=df[(~df.datetime.isin(opened)) &
+                        (df.datetime.isin(confirmed) | df.datetime.isin(closed_input.datetime))]
+        forming_input=df[~df.datetime.isin(confirmed)]
+    return {"closed": closed_candles(closed_input, minutes, requested_at),
+            "forming": forming_candle(forming_input, minutes, requested_at, requested_at),
             "observed_at": requested_at}
 
 def parse_twelve_quote(payload, minutes, observed_at):
