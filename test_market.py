@@ -1,7 +1,7 @@
 import unittest
 import pandas as pd
 from market import (closed_candles, freshness, indicators, assessment,
-                    candles_from_kraken, candles_from_twelve, parse_forex_catalog, fetch_forex_catalog, CATALOG)
+                    candles_from_kraken, candles_from_twelve, parse_forex_catalog, fetch_forex_catalog, CATALOG, market_snapshot, forming_candle, parse_twelve_quote)
 from unittest.mock import patch
 class MarketTest(unittest.TestCase):
     def setUp(self):
@@ -14,6 +14,22 @@ class MarketTest(unittest.TestCase):
         self.assertEqual(len(closed),99)
         self.assertTrue(freshness(closed,5,self.now)[0])
         self.assertFalse(freshness(closed,5,self.now+pd.Timedelta(hours=1))[0])
+    def test_forming_is_not_promoted_to_history(self):
+        observed=self.now+pd.Timedelta(seconds=10)
+        snap=market_snapshot(self.df,5,observed)
+        self.assertEqual(len(snap["closed"]),99)
+        self.assertEqual(len(snap["forming"]),1)
+        self.assertEqual(forming_candle(snap["forming"],5,observed,observed).close.iloc[-1],199)
+        self.assertIsNone(forming_candle(snap["forming"],5,observed,self.now+pd.Timedelta(minutes=5)))
+        self.assertEqual(len(snap["closed"]),99)
+    def test_twelve_quote_validation(self):
+        observed=self.now+pd.Timedelta(minutes=2)
+        payload={"timestamp":int(self.now.timestamp()),"last_quote_at":int((self.now+pd.Timedelta(minutes=1)).timestamp()),"open":"10","high":"12","low":"9","close":"11","is_market_open":True}
+        self.assertEqual(parse_twelve_quote(payload,5,observed).close.iloc[-1],11)
+        self.assertIsNone(parse_twelve_quote(dict(payload,is_market_open=False),5,observed))
+        self.assertIsNone(parse_twelve_quote(dict(payload,low="99"),5,observed))
+        self.assertIsNone(parse_twelve_quote(dict(payload,last_quote_at=int((self.now-pd.Timedelta(minutes=1)).timestamp())),5,observed))
+        self.assertIsNone(parse_twelve_quote(payload,5,self.now+pd.Timedelta(minutes=5)))
     def test_increasing_and_flat(self):
         self.assertEqual(indicators(self.df)["RSI 14"].iloc[-1],100)
         self.assertEqual(assessment(indicators(self.df))[0],"VIÉS DE ALTA")
