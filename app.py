@@ -295,6 +295,35 @@ def automatic_levels(d):
             "lta":trend(piv_lo,lo,True),"ltb":trend(piv_hi,hi,False)}
 
 
+def historical_signal_markers(d, minutes):
+    """Mark the NEXT observed candle after a completed 4-vote reading.
+    Historical annotations, not verified entry times or trading instructions.
+    """
+    if d is None or len(d)<35 or "datetime" not in d.columns:return []
+    required=("EMA 9","EMA 21","MACD","Sinal MACD","RSI 14")
+    if any(k not in d.columns for k in required):return []
+    x=d.reset_index(drop=True)
+    marks=[]
+    for i in range(max(34,len(x)-65),len(x)-1):
+        a=x.iloc[i];prev=x.iloc[i-1];nxt=x.iloc[i+1]
+        if pd.Timestamp(nxt.datetime)-pd.Timestamp(a.datetime)!=pd.Timedelta(minutes=minutes):continue
+        score=(1 if a["EMA 9"]>a["EMA 21"] else -1 if a["EMA 9"]<a["EMA 21"] else 0)
+        score+=(1 if a.MACD>a["Sinal MACD"] else -1 if a.MACD<a["Sinal MACD"] else 0)
+        score+=(1 if a["RSI 14"]>50 else -1 if a["RSI 14"]<50 else 0)
+        score+=(1 if a.close>prev.close else -1 if a.close<prev.close else 0)
+        if abs(score)<3:continue
+        # Avoid covering every consecutive candle with the same direction.
+        direction="CALL" if score>0 else "PUT"
+        if marks and marks[-1]["direction"]==direction and i-marks[-1]["index"]<4:continue
+        marks.append({"time":int(pd.Timestamp(nxt.datetime).timestamp()),
+                      "position":"belowBar" if score>0 else "aboveBar",
+                      "color":"#00e69b" if score>0 else "#ff5964",
+                      "shape":"arrowUp" if score>0 else "arrowDown",
+                      "text":"CALL" if score>0 else "PUT",
+                      "direction":direction,"index":i})
+    return [{k:v for k,v in m.items() if k not in ("direction","index")} for m in marks]
+
+
 def broker_chart(d, symbol, minutes, forming=None, source=None):
     import json
     import streamlit.components.v1 as components
@@ -304,6 +333,7 @@ def broker_chart(d, symbol, minutes, forming=None, source=None):
     data=[{"time":int(pd.Timestamp(r.datetime).timestamp()),"open":float(r.open),"high":float(r.high),"low":float(r.low),"close":float(r.close)} for r in bars.itertuples()]
     if not data: return False
     levels=automatic_levels(d)
+    markers=historical_signal_markers(d,minutes)
     html="""<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"><style>
 *{box-sizing:border-box}html,body{margin:0;height:100%;background:#090f1b;color:#d6e4f3;font-family:Arial,sans-serif;overflow:hidden}
 #terminal{display:flex;height:100%;width:100%}#tools{width:43px;flex-shrink:0;background:#0b1524;border-right:1px solid #1b2c40;display:flex;flex-direction:column;align-items:center;padding-top:15px;gap:17px}
@@ -345,13 +375,9 @@ if(window.LightweightCharts){
  const lineStyles=LightweightCharts.LineStyle;
  for(const value of levels.support){candles.createPriceLine({price:value,color:'#2dd4bf',lineWidth:1,lineStyle:lineStyles.Dashed,axisLabelVisible:true,title:'SUPORTE'});}
  for(const value of levels.resistance){candles.createPriceLine({price:value,color:'#fb923c',lineWidth:1,lineStyle:lineStyles.Dashed,axisLabelVisible:true,title:'RESISTÊNCIA'});}
- function drawTrend(points,color,title){
-   if(!points||points.length!==2)return;
-   const series=chart.addLineSeries({color:color,lineWidth:2,lineStyle:lineStyles.Solid,priceLineVisible:false,lastValueVisible:false,crosshairMarkerVisible:false,title:title});
-   series.setData(points);
- }
- drawTrend(levels.lta,'#2dd4bf','LTA');
- drawTrend(levels.ltb,'#f472b6','LTB');
+ // Historical CALL/PUT markers identify the candle following a closed-candle signal.
+ // They are not executable entry timestamps and never mark an unobserved future candle.
+ candles.setMarkers(__MARKERS__);
  chart.timeScale().setVisibleLogicalRange({from:Math.max(0,data.length-48),to:data.length+4});
  document.getElementById('zoomIn').onclick=()=>chart.timeScale().applyOptions({barSpacing:Math.min(55,chart.timeScale().options().barSpacing*1.3)});
  document.getElementById('zoomOut').onclick=()=>chart.timeScale().applyOptions({barSpacing:Math.max(3,chart.timeScale().options().barSpacing/1.3)});
@@ -454,7 +480,7 @@ if(window.LightweightCharts){
  new ResizeObserver(()=>chart.resize(root.clientWidth,root.clientHeight)).observe(root);
 }else{document.getElementById('clock').textContent='Biblioteca do gráfico indisponível.'}
 </script></body></html>"""
-    html=html.replace("__LEVELS__",json.dumps(levels,separators=(",",":"))).replace("__DATA__",json.dumps(data,separators=(",",":"))).replace("__BIQUOTE__","true" if source=="biquote" else "false").replace("__KRAKEN__","true" if source=="Kraken" and symbol in KRAKEN else "false").replace("__SYMBOL__",symbol if source in ("Kraken","biquote") else "").replace("__MINUTES__",str(minutes)).replace("__PERIOD__",str(minutes*60)).replace("__LABEL__",symbol.replace("<","").replace(">","")[:30]+" · M"+str(minutes)+" · Fonte externa (não Hiove)").replace("__COUNT__",str(len(data)))
+    html=html.replace("__MARKERS__",json.dumps(markers,separators=(",",":"))).replace("__LEVELS__",json.dumps(levels,separators=(",",":"))).replace("__DATA__",json.dumps(data,separators=(",",":"))).replace("__BIQUOTE__","true" if source=="biquote" else "false").replace("__KRAKEN__","true" if source=="Kraken" and symbol in KRAKEN else "false").replace("__SYMBOL__",symbol if source in ("Kraken","biquote") else "").replace("__MINUTES__",str(minutes)).replace("__PERIOD__",str(minutes*60)).replace("__LABEL__",symbol.replace("<","").replace(">","")[:30]+" · M"+str(minutes)+" · Fonte externa (não Hiove)").replace("__COUNT__",str(len(data)))
     components.html(html,height=590,scrolling=False)
     return True
 
