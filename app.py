@@ -940,6 +940,7 @@ elif page=="Monitor de mercado":
         chart_host=st.container()
         rows=[]
         details={}
+        diagnostics={}
         if "monitor_history" not in st.session_state:
             st.session_state.monitor_history={}
         history=st.session_state.monitor_history
@@ -1036,6 +1037,7 @@ elif page=="Monitor de mercado":
                 d,calculation_error=snapshot["calculations"][symbol]
                 if calculation_error: raise ValueError(calculation_error)
                 technical_label,score,technical_votes,confirmation,neutral_closed=assessment(d,minutes,with_confirmation=True,with_neutral=True)
+                diagnostics[symbol]=(technical_label,score,technical_votes,confirmation)
                 # Show the most recent confirmed setup as history, even when
                 # the polling interval missed its live entry window. Never
                 # promote this historical setup to an executable alert.
@@ -1200,6 +1202,16 @@ elif page=="Monitor de mercado":
                     else: st.warning("AGUARDAR")
                     if source=="biquote" and direction=="AGUARDAR":
                         st.caption(row["Dados"])
+                        diag=diagnostics.get(selected)
+                        if diag:
+                            _,raw_score,votes,conf=diag
+                            from market import TRIGGER_BREAKOUT, TRIGGER_PULLBACK, TRIGGER_REJECTION, TRIGGER_CROSS
+                            triggers=[name for name in (TRIGGER_BREAKOUT,TRIGGER_PULLBACK,TRIGGER_REJECTION,TRIGGER_CROSS) if votes.get(name,0)]
+                            st.caption("Diagnóstico: tendência "+conf.get("Tendência","Indefinida")+
+                                       " · padrão "+conf.get("Padrão de candle","Nenhum")+
+                                       " · gatilhos "+(", ".join(triggers) if triggers else "nenhum na última vela fechada")+
+                                       " · confluência "+str(raw_score))
+
                     if row["Fim da vela alvo (Brasília)"]!="—":
                         st.caption("Vela-alvo: "+row["Abertura da vela alvo (Brasília)"]+" — "+row["Fim da vela alvo (Brasília)"])
                         st.caption("Registro: "+row["Leitura registrada (Brasília)"]+" · "+row["Atraso após abertura"]+" após abertura. Não é hora de entrada.")
