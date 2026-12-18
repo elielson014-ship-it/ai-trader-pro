@@ -49,10 +49,10 @@ public class MainActivity extends Activity {
                 try{startActivityForResult(params.createIntent(),FILE_REQUEST);return true;}
                 catch(Exception e){upload=null;return false;}
             }
-            @Override public void onPermissionRequest(WebChromeClient.PermissionRequest request){
+            @Override public void onPermissionRequest(PermissionRequest request){
                 runOnUiThread(()->{
                     boolean camera=false;
-                    for(String resource:request.getResources())if(WebChromeClient.PermissionRequest.RESOURCE_VIDEO_CAPTURE.equals(resource))camera=true;
+                    for(String resource:request.getResources())if(PermissionRequest.RESOURCE_VIDEO_CAPTURE.equals(resource))camera=true;
                     if(!camera){request.deny();return;}
                     pending=request;
                     if(checkSelfPermission(Manifest.permission.CAMERA)==PackageManager.PERMISSION_GRANTED)grantCamera();
@@ -71,7 +71,7 @@ public class MainActivity extends Activity {
         if(saved.startsWith("https://"))web.loadUrl(saved);
     }
     private void grantCamera(){
-        if(pending!=null){pending.grant(new String[]{WebChromeClient.PermissionRequest.RESOURCE_VIDEO_CAPTURE});pending=null;}
+        if(pending!=null){pending.grant(new String[]{PermissionRequest.RESOURCE_VIDEO_CAPTURE});pending=null;}
     }
     @Override public void onRequestPermissionsResult(int code,String[] permissions,int[] results){
         super.onRequestPermissionsResult(code,permissions,results);
