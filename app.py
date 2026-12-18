@@ -5,7 +5,8 @@ import re
 import secrets
 import json
 from html import escape as html_escape
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ThreadPoolExecutor, wait
+from contextlib import nullcontext
 from io import BytesIO
 from datetime import datetime
 from zoneinfo import ZoneInfo
@@ -158,7 +159,7 @@ if not user:
                         create_client(URL,ANON).auth.sign_up({"email":email2.strip(),"password":p1})
                         st.success("Solicitação recebida. Confirme seu e-mail, se solicitado, e aguarde a aprovação.")
                     except Exception: st.error("Não foi possível concluir o cadastro.")
-        st.caption("Acesso sujeito à aprovação. Sem conexão com corretoras. • Versão 5.1")
+        st.caption("Acesso sujeito à aprovação. Sem conexão com corretoras. • Versão 5.2")
     st.stop()
 
 email=(getattr(user,"email","") or "").lower()
@@ -308,7 +309,7 @@ with st.sidebar:
             st.warning("Há alterações não salvas. Tente sincronizar antes de sair.")
             st.button("Sair sem salvar",on_click=logout,args=(True,),width="stretch")
         st.button("Sair",on_click=logout,width="stretch")
-    st.caption("V.E.R.A IA · Versão 5.1")
+    st.caption("V.E.R.A IA · Versão 5.2")
 remember_monitor_settings()
 
 def chart(d, title, compact=False, target_zone=None, forming=None, minutes=None,
@@ -490,8 +491,7 @@ def registered_signal_markers(history, source, symbol, minutes, bar_times):
     return sorted(marks,key=lambda m:m["time"])
 
 
-def broker_chart(d, symbol, minutes, forming=None, source=None, signal_history=None, overlays=False, auto=True):
-    import json
+def broker_chart(d, symbol, minutes, forming=None, source=None, signal_history=None, overlays=False, auto=True, forming_time=None):
     import streamlit.components.v1 as components
     bars=pd.concat([d.tail(300),forming] if forming is not None and not forming.empty else [d.tail(300)],ignore_index=True)
     if "datetime" not in bars.columns: return False
@@ -508,196 +508,20 @@ def broker_chart(d, symbol, minutes, forming=None, source=None, signal_history=N
                     if pd.notna(row[name]) and math.isfinite(float(row[name]))]
             if points:
                 indicator_lines.append({"name":name,"color":color,"data":points})
-    html="""<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"><style>
-*{box-sizing:border-box}html,body{margin:0;height:100%;background:#0c0914;color:#f5edff;font-family:Arial,sans-serif;overflow:hidden}
-#terminal{display:flex;height:100%;width:100%}#tools{width:43px;flex-shrink:0;background:#170e23;border-right:1px solid #46245b;display:flex;flex-direction:column;align-items:center;padding-top:15px;gap:17px}
-#tools button{background:none;border:0;color:#c7a6d8;font-size:19px;cursor:pointer}#tools button:hover{color:#d76cff}
-#middle{flex:1;min-width:0;display:flex;flex-direction:column}#top{height:45px;display:flex;align-items:center;gap:16px;padding:0 14px;background:#1c102a;border-bottom:1px solid #46245b;font-size:13px}
-#top strong{color:#e7f5ff}#top span{color:#8da5bd}#chartwrap{flex:1;position:relative;min-height:0}#chart{position:absolute;inset:0}
-#clock{position:absolute;right:75px;top:12px;color:#e1e9f5;background:#101b2cc9;padding:7px 9px;border-radius:5px;font-size:12px;pointer-events:none}
-#side{display:none}
-#side h3{font-size:14px;margin:0 0 7px}#side .muted{font-size:11px;color:#91a7bf}#side .value{font-size:20px;font-weight:bold}#side .box{background:#29173b;border-radius:7px;padding:11px}
-#side .source{color:#f0c77a;font-size:11px;line-height:1.5}
-@media(max-width:700px){#side{width:125px;padding:9px 6px}#side .value{font-size:15px}#tools{width:32px}#top{gap:8px;padding:0 7px;font-size:11px}}
-</style></head><body><div id="terminal"><div id="tools"><button title="Aproximar" id="zoomIn">＋</button><button title="Afastar" id="zoomOut">－</button><button title="Voltar ao preço atual" id="reset">⌖</button><button title="Mostrar ou ocultar cruzamento do cursor" id="crosshair" aria-pressed="true">┼</button></div>
-<div id="middle"><div id="top"><strong>V.E.R.A IA</strong><span>__LABEL__</span><span>Velas reais recebidas</span></div><div id="chartwrap"><div id="chart"></div><div id="clock">Sincronizando relógio...</div></div></div>
-<div id="side"><h3>Monitor de mercado</h3><div class="box"><div class="muted">Preço da última amostra</div><div class="value" id="price">—</div></div><div class="box"><div class="muted">Tempo restante da vela</div><div class="value" id="remaining">—</div></div><div class="box"><div class="muted">Horário Brasília</div><div class="value" id="time">—</div></div><div class="source">Fonte externa autorizada. Não sincronizado com a Hiove. Sem ordens de compra ou venda.</div></div></div>
-<script src="https://unpkg.com/lightweight-charts@4.2.3/dist/lightweight-charts.standalone.production.js"></script>
-<script>
-const data=__DATA__, period=__PERIOD__;
-const last=data[data.length-1];
-document.getElementById('price').textContent=last.close.toLocaleString('en-US',{maximumFractionDigits:8});
-function clockTick(){
- const now=new Date(), sec=Math.max(0,last.time+period-Math.floor(now.getTime()/1000));
- const fmt=n=>String(n).padStart(2,'0');
- const rem=fmt(Math.floor(sec/60))+':'+fmt(sec%60);
- document.getElementById('remaining').textContent=rem;
- document.getElementById('clock').textContent=sec>0?'Tempo da vela · '+rem:'Aguardando nova vela';
- document.getElementById('time').textContent=new Intl.DateTimeFormat('pt-BR',{timeZone:'America/Sao_Paulo',hour:'2-digit',minute:'2-digit',second:'2-digit',hour12:false}).format(now);
-}clockTick();setInterval(clockTick,250);
-if(window.LightweightCharts){
- const root=document.getElementById('chart');
- const chart=LightweightCharts.createChart(root,{width:root.clientWidth,height:root.clientHeight,
- layout:{background:{type:'solid',color:'#0c0914'},textColor:'#a8b8cb'},
- grid:{vertLines:{color:'#291b39'},horzLines:{color:'#142236'}},
- rightPriceScale:{borderColor:'#253449',scaleMargins:{top:0.12,bottom:0.12}},
- timeScale:{borderColor:'#253449',timeVisible:true,secondsVisible:false,rightOffset:5},
- crosshair:{mode:LightweightCharts.CrosshairMode.Normal},
- handleScroll:{mouseWheel:true,pressedMouseMove:true},handleScale:{mouseWheel:true,pinch:true}});
- const candles=chart.addCandlestickSeries({upColor:'#22c55e',downColor:'#ef4444',borderUpColor:'#22c55e',borderDownColor:'#ef4444',wickUpColor:'#22c55e',wickDownColor:'#ef4444',priceLineVisible:true});
- candles.setData(data);
- for(const indicator of __INDICATORS__){
-   const series=chart.addLineSeries({color:indicator.color,lineWidth:1,priceLineVisible:false,lastValueVisible:false,
-     title:indicator.name,crosshairMarkerVisible:false});
-   series.setData(indicator.data);
- }
- // Registered opening alerts and clearly distinguished late readings only.
- candles.setMarkers(__MARKERS__);
- chart.timeScale().setVisibleLogicalRange({from:Math.max(0,data.length-48),to:data.length+4});
- document.getElementById('zoomIn').onclick=()=>chart.timeScale().applyOptions({barSpacing:Math.min(55,chart.timeScale().options().barSpacing*1.3)});
- document.getElementById('zoomOut').onclick=()=>chart.timeScale().applyOptions({barSpacing:Math.max(3,chart.timeScale().options().barSpacing/1.3)});
- document.getElementById('reset').onclick=()=>chart.timeScale().scrollToRealTime();
- const crosshairButton=document.getElementById('crosshair');
- let crosshairVisible=true;
- crosshairButton.onclick=()=>{
-   crosshairVisible=!crosshairVisible;
-   chart.applyOptions({crosshair:{vertLine:{visible:crosshairVisible,labelVisible:crosshairVisible},horzLine:{visible:crosshairVisible,labelVisible:crosshairVisible}}});
-   crosshairButton.setAttribute('aria-pressed',String(crosshairVisible));
- };
-
-
- if(__BIQUOTE__){
-   const status=document.createElement('span');
-   status.style.cssText='font-size:11px;color:#f0c77a';
-   document.getElementById('top').appendChild(status);
-   let connection=null,disposed=false,lastTickAt=0,lastStreamTickAt=0,retryTimer=null,retryMs=2000;
-   const sym='__SYMBOL__'.replace('/','');
-   const script=document.createElement('script');
-   script.src='https://cdnjs.cloudflare.com/ajax/libs/microsoft-signalr/8.0.7/signalr.min.js';
-   script.onload=async()=>{
-     if(disposed||!window.signalR)return;
-     connection=new signalR.HubConnectionBuilder().withUrl('https://biquote.io/hubs/tick').withAutomaticReconnect().build();
-     connection.on('ReceiveTick',tick=>{
-       if(!tick||String(tick.symbol).toUpperCase()!==sym)return;
-       const price=Number(tick.mid);
-       const ts=Date.parse(tick.timestamp);
-       if(!Number.isFinite(price)||price<=0||!Number.isFinite(ts)||ts>Date.now()+30000||Date.now()-ts>15000)return;
-       const t=Math.floor(ts/1000/period)*period;
-       if(t<last.time)return;
-       const bar=t===last.time?{time:t,open:last.open,high:Math.max(last.high,price),low:Math.min(last.low,price),close:price}:{time:t,open:price,high:price,low:price,close:price};
-       try{candles.update(bar);Object.assign(last,bar);lastTickAt=Date.now();lastStreamTickAt=lastTickAt;retryMs=2000;document.getElementById('price').textContent=price.toLocaleString('en-US',{maximumFractionDigits:8});status.textContent='● biquote ao vivo';status.style.color='#26c998'}catch(e){}
-     });
-     function scheduleReconnect(){
-       if(disposed||retryTimer!==null)return;
-       retryTimer=setTimeout(()=>{retryTimer=null;startConnection()},retryMs);
-       retryMs=Math.min(30000,retryMs*2);
-     }
-     async function startConnection(){
-       if(disposed||connection.state!=='Disconnected')return;
-       try{
-         await connection.start();
-         if(disposed){await connection.stop();return;}
-         await connection.invoke('Subscribe',[sym]);
-         if(Date.now()-lastTickAt>6000)status.textContent='Conectado · aguardando preços';
-       }catch(e){
-         if(connection.state!=='Disconnected')await connection.stop().catch(()=>{});
-         scheduleReconnect();
-       }
-     }
-     connection.onreconnecting(()=>{if(Date.now()-lastTickAt>6000){status.textContent='Reconectando biquote…';status.style.color='#f0c77a'}});
-     connection.onreconnected(async()=>{try{await connection.invoke('Subscribe',[sym])}catch(e){await connection.stop().catch(()=>{});scheduleReconnect()}});
-     connection.onclose(()=>scheduleReconnect());
-     await startConnection();
-   };
-   script.onerror=()=>{status.textContent='SignalR indisponível · consultando REST'};
-   document.head.appendChild(script);
-   // Independent REST fallback when SignalR negotiation is blocked by the browser.
-   // Only render provider-confirmed fresh quotes, never extrapolated candles.
-   let restBusy=false;
-   async function pollQuote(){
-     if(disposed||restBusy||lastStreamTickAt&&Date.now()-lastStreamTickAt<5000)return;
-     restBusy=true;
-     const controller=new AbortController();
-     const timeout=setTimeout(()=>controller.abort(),4500);
-     try{
-       const response=await fetch('https://biquote.io/api/'+encodeURIComponent(sym)+'?allowStale=false',{cache:'no-store',signal:controller.signal});
-       if(!response.ok)throw Error('HTTP '+response.status);
-       const tick=await response.json();
-       const price=Number(tick.mid),ts=Date.parse(tick.timestamp);
-       const age=Date.now()-ts;
-       if(tick.marketState!=='open'||tick.stale===true||!Number.isFinite(ts)||age< -30000||age>15000||!Number.isFinite(price)||price<=0){
-         status.textContent='Sem cotação recente · mercado fechado ou atrasado';
-         status.style.color='#f0c77a';return;
-       }
-       const t=Math.floor(ts/1000/period)*period;
-       if(t<last.time)return;
-       const bar=t===last.time?{time:t,open:last.open,high:Math.max(last.high,price),low:Math.min(last.low,price),close:price}:{time:t,open:price,high:price,low:price,close:price};
-       candles.update(bar);Object.assign(last,bar);lastTickAt=Date.now();
-       document.getElementById('price').textContent=price.toLocaleString('en-US',{maximumFractionDigits:8});
-       status.textContent='● biquote REST · preço recente';status.style.color='#26c998';
-     }catch(e){
-       status.textContent='biquote sem transmissão · '+String(e.message||'falha de rede').slice(0,48);
-       status.style.color='#f0c77a';
-     }finally{clearTimeout(timeout);restBusy=false}
-   }
-   setInterval(pollQuote,1500);
-   setTimeout(pollQuote,100);
-   setInterval(()=>{if(!disposed&&lastTickAt&&Date.now()-lastTickAt>15000){status.textContent='Sem preços recentes · aguardando';status.style.color='#f0c77a'}},3000);
-   window.addEventListener('pagehide',()=>{disposed=true;if(retryTimer!==null)clearTimeout(retryTimer);if(connection)connection.stop().catch(()=>{})});
- }
- // Kraken public OHLC WebSocket updates candles in-place, without Streamlit reruns.
- if(__KRAKEN__){
-   const status=document.createElement('span');
-   status.style.cssText='font-size:11px;color:#f0c77a';
-   document.getElementById('top').appendChild(status);
-   let ws=null, retry=0, disposed=false,lastMessageAt=0,lastQuoteAt=0,reconnectTimer=null;
-   function connect(){
-     if(disposed)return;
-     status.textContent='Conectando Kraken…';
-     ws=new WebSocket('wss://ws.kraken.com/v2');
-     ws.onopen=()=>{lastMessageAt=Date.now();status.textContent='Conectado · aguardando preços';ws.send(JSON.stringify({method:'subscribe',params:{channel:'ohlc',symbol:['__SYMBOL__'],interval:__MINUTES__,snapshot:true}}));};
-     ws.onmessage=event=>{
-       lastMessageAt=Date.now();
-       let msg;try{msg=JSON.parse(event.data)}catch(e){return}
-       if(msg.method==='subscribe'&&msg.success===false){status.textContent='Fluxo indisponível para este período';return}
-       if(msg.channel!=='ohlc'||!Array.isArray(msg.data))return;
-       for(const row of msg.data){
-         if(row.symbol!=='__SYMBOL__'||Number(row.interval)!==__MINUTES__)continue;
-         const t=Math.floor(Date.parse(row.interval_begin)/1000);
-         const o=Number(row.open),h=Number(row.high),l=Number(row.low),c=Number(row.close);
-         if(!Number.isFinite(t)||![o,h,l,c].every(v=>Number.isFinite(v)&&v>0)||h<Math.max(o,c)||l>Math.min(o,c))continue;
-         const bar={time:t,open:o,high:h,low:l,close:c};
-         // Ignore updates older than the most recently rendered candle.
-         if(t<last.time)continue;
-         try{candles.update(bar);Object.assign(last,bar);lastQuoteAt=Date.now();retry=0;document.getElementById('price').textContent=c.toLocaleString('en-US',{maximumFractionDigits:8});status.textContent='● Kraken ao vivo';status.style.color='#26c998'}catch(e){}
-       }
-     };
-     ws.onerror=()=>{status.textContent='Conexão instável'};
-     ws.onclose=()=>{
-       status.textContent='Reconectando Kraken…';
-       if(!disposed&&reconnectTimer===null)reconnectTimer=setTimeout(()=>{reconnectTimer=null;connect()},Math.min(30000,2000*2**Math.min(retry++,4)));
-     };
-   }
-   connect();
-   setInterval(()=>{
-     if(disposed)return;
-     if(ws&&ws.readyState===WebSocket.OPEN&&lastMessageAt&&Date.now()-lastMessageAt>40000)ws.close();
-     else if(ws&&ws.readyState===WebSocket.OPEN&&lastQuoteAt&&Date.now()-lastQuoteAt>15000){
-       status.textContent='Conectado · aguardando nova cotação';status.style.color='#f0c77a';
-     }
-   },5000);
-   // Keep the graph mounted across ordinary Streamlit refresh cycles.
-   // Price movements come from the exchange stream; never animate fake candles.
-   window.addEventListener('pagehide',()=>{disposed=true;if(reconnectTimer!==null)clearTimeout(reconnectTimer);if(ws)ws.close()});
- }
- new ResizeObserver(()=>chart.resize(root.clientWidth,root.clientHeight)).observe(root);
-}else{document.getElementById('clock').textContent='Biblioteca do gráfico indisponível.'}
-</script></body></html>"""
-    html=html.replace("__INDICATORS__",json.dumps(indicator_lines,separators=(",",":"))).replace("__MARKERS__",json.dumps(markers,separators=(",",":"))).replace("__DATA__",json.dumps(data,separators=(",",":"))).replace("__BIQUOTE__","true" if auto and source=="biquote" else "false").replace("__KRAKEN__","true" if auto and source=="Kraken" and symbol in KRAKEN else "false").replace("__SYMBOL__",symbol if source in ("Kraken","biquote") else "").replace("__MINUTES__",str(minutes)).replace("__PERIOD__",str(minutes*60)).replace("__LABEL__",symbol.replace("<","").replace(">","")[:30]+" · M"+str(minutes)+" · Fonte externa").replace("__COUNT__",str(len(data)))
-    components.html(html,height=720,scrolling=False)
+    # A stable component key keeps the browser chart mounted while its
+    # arguments (actual price data, indicators, and outcome markers) change.
+    from pathlib import Path
+    render=components.declare_component("vera_live_chart",path=str(Path(__file__).resolve().parent/"vera_chart"))
+    confirmed=int(pd.Timestamp(d.datetime.iloc[-1]).timestamp())
+    form_ms=int(pd.Timestamp(forming_time).timestamp()*1000) if forming_time is not None and not pd.isna(forming_time) else 0
+    render(data=data,markers=markers,indicators=indicator_lines,confirmed=confirmed,
+           partial_at=form_ms,biquote=bool(auto and source=="biquote"),
+           kraken=bool(auto and source=="Kraken" and symbol in KRAKEN),
+           symbol=symbol,minutes=int(minutes),label=symbol[:30]+" · M"+str(minutes)+" · Fonte externa",
+           auto=bool(auto),default=None,key=f"vera_chart_{source}_{symbol}_{minutes}_{auto}")
     return True
 
-def detail(d,symbol, minutes, active=True, historic=False, compact=False, live_direction=None,target_zone=None, simple=False, forming=None, closing_at=None, chart_key=None, overlays=True, forming_sampled=False, source=None, signal_history=None, auto=True):
+def detail(d,symbol, minutes, active=True, historic=False, compact=False, live_direction=None,target_zone=None, simple=False, forming=None, closing_at=None, chart_key=None, overlays=True, forming_sampled=False, source=None, signal_history=None, auto=True, forming_time=None):
     a=d.iloc[-1]
     label,score,votes=assessment(d)
     label=label if active or historic else "AGUARDAR • DADOS ANTIGOS"
@@ -720,7 +544,7 @@ def detail(d,symbol, minutes, active=True, historic=False, compact=False, live_d
             col1.metric("Último fechamento",f"{a.close:.6g}")
             col2.metric("RSI 14",f"{a['RSI 14']:.1f}")
         def draw_analysis_chart():
-            if not (simple and broker_chart(d,symbol,minutes,forming=forming,source=source,signal_history=signal_history,overlays=overlays,auto=auto)):
+            if not (simple and broker_chart(d,symbol,minutes,forming=forming,source=source,signal_history=signal_history,overlays=overlays,auto=auto,forming_time=forming_time)):
                 chart(d.tail(120),symbol,compact=compact,target_zone=target_zone,forming=forming,
                       minutes=minutes,terminal=simple,overlays=overlays,closing_at=closing_at,chart_key=chart_key,forming_sampled=forming_sampled)
         if simple:
@@ -786,20 +610,22 @@ def refresh_public_snapshot(snapshot, signature, symbols, source, minutes, now, 
     entries=snapshot["entries"]
     calculations=snapshot["calculations"]
     attempts=snapshot["attempts"]
-    for symbol,job in list(jobs.items()):
-        if not job.done(): continue
-        del jobs[symbol]
-        try: raw,d,error=job.result()
-        except Exception: raw,d,error=None,None,"Fonte temporariamente indisponível."
-        if raw is not None and d is not None and not error:
-            last_raw[(source,symbol,minutes)]=raw
-            if len(last_raw)>120: del last_raw[next(iter(last_raw))]
-            entries[symbol]=(symbol,raw,None,None)
-            calculations[symbol]=(d,None)
-        else:
-            previous=entries[symbol][1]
-            # Retain the last actual chart on error, but disable new alerts.
-            entries[symbol]=(symbol,previous,None,error or "Fonte indisponível") if previous is not None else (symbol,None,error or "Fonte indisponível",None)
+    def collect_completed():
+        for symbol,job in list(jobs.items()):
+            if not job.done(): continue
+            del jobs[symbol]
+            try: raw,d,error=job.result()
+            except Exception: raw,d,error=None,None,"Fonte temporariamente indisponível."
+            if raw is not None and d is not None and not error:
+                last_raw[(source,symbol,minutes)]=raw
+                if len(last_raw)>120: del last_raw[next(iter(last_raw))]
+                entries[symbol]=(symbol,raw,None,None)
+                calculations[symbol]=(d,None)
+            else:
+                previous=entries[symbol][1]
+                # Retain the last actual chart on error, but disable new alerts.
+                entries[symbol]=(symbol,previous,None,error or "Fonte indisponível") if previous is not None else (symbol,None,error or "Fonte indisponível",None)
+    collect_completed()
     bucket=now.floor(f"{minutes}min")
     seconds=(now-bucket).total_seconds()
     ordered=sorted(symbols,key=lambda symbol:symbol!=preferred)
@@ -823,6 +649,11 @@ def refresh_public_snapshot(snapshot, signature, symbols, source, minutes, now, 
         if due:
             jobs[symbol]=pool.submit(fetch_public_snapshot,source,symbol,minutes)
             attempts[symbol]={"at":now,"bucket":bucket,"retry":retry or bool(last and last["bucket"]==bucket and last["retry"])}
+    if not auto and jobs:
+        # Manual mode has no scheduled fragment to collect futures. Allow a
+        # bounded wait for the selected asset/other jobs, then collect once.
+        wait(tuple(jobs.values()),timeout=14)
+        collect_completed()
     snapshot["fetched"]=[entries[symbol] for symbol in symbols]
     snapshot["checked_at"]=now
     return snapshot
@@ -1005,7 +836,7 @@ elif page=="Monitor de mercado":
     minutes=INTERVALS[period]
     assets_slot=st.sidebar.expander("📌 Ativos e gráfico",expanded=True)
     with st.sidebar.expander("⚙️ Configurações e áudio",expanded=False):
-        auto=st.toggle("Atualizar automaticamente",value=bool(monitor_pref("monitor_auto_v41",True)),key="monitor_auto_v41",on_change=remember_monitor_settings,help="Consulta enquanto a página estiver aberta.")
+        auto=st.toggle("Atualizar automaticamente",value=bool(monitor_pref("monitor_auto_v41",True)),key="monitor_auto_v41",on_change=remember_monitor_settings,help="Desligue para pausar os preços e a análise automática. Use Atualizar análise para uma consulta manual.")
         compact=False
         choices=compatible_sources(category)
         source_key="monitor_source_"+category
@@ -1081,7 +912,7 @@ elif page=="Monitor de mercado":
         st.info("Escolha pelo menos um ativo no menu lateral para analisar.")
         st.stop()
     streaming_allowed=auto and (source in ("Kraken","biquote") or any(s in TWELVE_TRIAL for s in symbols))
-    @st.fragment(run_every=(2 if (not auto or source in ("Kraken","biquote") or len(symbols)==1) else 8 if streaming_allowed else 30))
+    @st.fragment(run_every=(None if not auto else 4 if source in ("Kraken","biquote") or len(symbols)==1 else 8 if streaming_allowed else 30))
     def monitor():
         # Callbacks execute before a fragment rerun. Process a click before
         # fetching data or rebuilding alert widgets (which may expire).
@@ -1102,6 +933,9 @@ elif page=="Monitor de mercado":
             st.error("Acesso ao monitor indisponível."); return
         source_status,refresh=st.columns([2.4,1],vertical_alignment="center")
         manual=refresh.button("Atualizar análise",type="primary",width="stretch")
+        status_host=st.container()
+        reading_host=st.container()
+        chart_host=st.container()
         rows=[]
         details={}
         if "monitor_history" not in st.session_state:
@@ -1134,7 +968,7 @@ elif page=="Monitor de mercado":
             st.session_state.monitor_snapshot=snapshot
         elif due:
             fetched=[]
-            with st.spinner("Consultando a fonte de mercado..."):
+            with (st.spinner("Consultando a fonte de mercado...") if manual or not auto else nullcontext()):
                 for symbol in symbols:
                     queued=None
                     cache_key=(source,symbol,minutes)
@@ -1146,6 +980,8 @@ elif page=="Monitor de mercado":
                         if not isinstance(raw,dict): raw=None
                         err=None
                     else:
+                        if raw is None and err and cache_key in last_raw:
+                            raw,queued,err=last_raw[cache_key],err,None
                         if raw is not None:
                             last_raw[cache_key]=raw
                             if len(last_raw)>120: del last_raw[next(iter(last_raw))]
@@ -1269,14 +1105,14 @@ elif page=="Monitor de mercado":
                 opening_signals.pop(asset,None)
                 opening_bars.pop(asset,None)
         cadence="histórico na virada da vela / ~1 min; transmissão contínua" if source in ("Kraken","biquote") else ("histórico ~1 min" if len(symbols)==1 else "histórico ~5 min (lista)")
-        source_status.caption(f"{source} · {'Atualização automática '+cadence if auto else 'Atualização manual'} · Brasília")
+        source_status.caption(f"{source} · {'Atualização automática '+cadence if auto else 'Pausado · use Atualizar análise'} · Brasília")
         if auto and source=="Twelve Data":
-            st.caption("Consultas automáticas consomem a cota gratuita. Desative quando não estiver acompanhando.")
+            status_host.caption("Consultas automáticas consomem a cota gratuita. Desative quando não estiver acompanhando.")
         if waiting:
-            st.info(f"{waiting} de {len(symbols)} ativos aguardam nova consulta. Não há alerta para ativos na fila.")
+            status_host.info(f"{waiting} de {len(symbols)} ativos aguardam nova consulta. Não há alerta para ativos na fila.")
         if new_readings and audio:
             types={direc for _,direc in new_readings}
-            st.audio(alert_wav(next(iter(types)) if len(types)==1 else "MIXED"),format="audio/wav",autoplay=True)
+            status_host.audio(alert_wav(next(iter(types)) if len(types)==1 else "MIXED"),format="audio/wav",autoplay=True)
         ranking=pd.DataFrame(rows).sort_values("Ordem técnica",ascending=False).drop(columns="Ordem técnica")
         short={LABELS["CALL"]:"↑ ALTA (CALL)",LABELS["PUT"]:"↓ BAIXA (PUT)",LABELS["AGUARDAR"]:"AGUARDAR"}
         overview=ranking[["Ativo","Leitura","Fim da vela alvo (Brasília)","Dados"]].copy()
@@ -1293,11 +1129,11 @@ elif page=="Monitor de mercado":
             requested=st.session_state.get(chart_selection_key,symbols[0])
             selected=requested if requested in details else next(iter(details))
             if selected!=requested:
-                st.warning(f"{requested} está sem dados válidos. Exibindo {selected} temporariamente; altere o ativo no menu lateral.")
+                reading_host.warning(f"{requested} está sem dados válidos. Exibindo {selected} temporariamente; altere o ativo no menu lateral.")
             d,active,direction,expiry=details[selected]
             row=next(r for r in rows if r["Ativo"]==selected)
             # Reading and latest source price share one compact header.
-            with st.container(border=True):
+            with reading_host.container(border=True):
                 reading_slot,price_slot=st.columns([1.1,1])
                 with reading_slot:
                     opening_alert=(active and direction in ("CALL","PUT") and expiry is not None
@@ -1317,7 +1153,7 @@ elif page=="Monitor de mercado":
                                 st.caption(("CONFLUÊNCIA FORTE · " if signal.get("Força")=="Forte" else "")+signal["Gatilho"]+f" · {abs(signal['Confluência'])}/{signal['Confluências possíveis']}")
                     elif not active:
                         st.caption(str(row["Dados"]))
-                    if expiry is not None and active:
+                    if auto and expiry is not None and active:
                         remaining=max(0,int((expiry-now).total_seconds()))
                         # Browser-side countdown keeps ticking independently of Streamlit chart rerenders.
                         import streamlit.components.v1 as components
@@ -1375,9 +1211,9 @@ tick();setInterval(tick,250);
                 else:
                     live_bar=None
             if source=="Twelve Data" and selected=="EUR/USD" and auto and live_bar is None:
-                st.warning("EUR/USD sem preço recente em transmissão: "+str(live_state)+". O gráfico permanece parado até receber uma cotação real. Confira se o plano e a chave Twelve Data permitem WebSocket.")
+                reading_host.warning("EUR/USD sem preço recente em transmissão: "+str(live_state)+". O gráfico permanece parado até receber uma cotação real. Confira se o plano e a chave Twelve Data permitem WebSocket.")
             elif minutes==1 and auto and live_bar is None and source!="biquote":
-                st.caption("M1: aguardando transmissão de preço recente. O gráfico não inventa velas quando a fonte não envia atualizações.")
+                reading_host.caption("M1: aguardando transmissão de preço recente. O gráfico não inventa velas quando a fonte não envia atualizações.")
             # If the feed pauses, preserve the actual opening sample so its
             # registered arrow stays on the correct candle during this interval.
             opening_sample=False
@@ -1408,24 +1244,13 @@ tick();setInterval(tick,250);
                 if observed is not None and partial is None:
                     st.caption("Histórico: "+observed.tz_convert(BRASIL).strftime("%H:%M:%S"))
             closing_at=partial.datetime.iloc[-1]+pd.Timedelta(minutes=minutes) if partial is not None else expiry if active else None
+            # Send fresh server samples as data, not as a replacement iframe.
+            # The client reconciles its direct-feed samples with confirmed server bars.
             chart_partial=partial
-            if auto and source in ("Kraken","biquote"):
-                # The browser stream updates OHLC in place. Do not rewrite its
-                # iframe on every server price tick; use the last actual REST
-                # snapshot and any registered signal sample as a stable seed.
-                chart_partial=forming_candle(chosen[1]["forming"],minutes,observed,observed) if chosen and chosen[1] is not None else None
-                if expiry is not None:
-                    target=expiry-pd.Timedelta(minutes=minutes)
-                    rec=history.get((source,selected,minutes,target),{})
-                    seed=rec.get("_opening_bar") or rec.get("_observed_bar")
-                    if seed and (chart_partial is None or chart_partial.datetime.iloc[-1]<seed["datetime"]):
-                        chart_partial=pd.DataFrame([seed])
-                if chart_partial is not None and chart_partial.datetime.iloc[-1]<=d.datetime.iloc[-1]:
-                    chart_partial=None
-            chart_column,alerts_column=st.columns([5.5,1.1],gap="small",vertical_alignment="top")
+            chart_column,alerts_column=chart_host.columns([5.5,1.1],gap="small",vertical_alignment="top")
             with chart_column:
                 detail(d,selected,minutes,active,compact=compact,live_direction=direction,target_zone=zone,simple=True,forming=chart_partial,
-                       closing_at=closing_at,chart_key=f"terminal_{source}_{selected}_{minutes}_{compact}",overlays=overlays,source=source,forming_sampled=partial_sampled,signal_history=history,auto=auto)
+                       closing_at=closing_at,chart_key=f"terminal_{source}_{selected}_{minutes}_{compact}",overlays=overlays,source=source,forming_sampled=partial_sampled,signal_history=history,auto=auto,forming_time=partial_time)
             with alerts_column:
                 # Keep chart placement stable, but hide the other-asset
                 # list unless a real opening alert is still valid.
@@ -1635,4 +1460,5 @@ Rompimento ou rejeição confirmados são gatilhos suficientes, sem exigir cruza
     st.caption("Fonte de dados: Kraken, biquote ou Twelve Data, conforme seleção e direitos de acesso.")
 st.divider()
 st.caption("V.E.R.A IA · Análise educacional e treino. Sem execução de operações reais.")
+
 
