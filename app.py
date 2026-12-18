@@ -19,7 +19,6 @@ from alerting import alert_direction, target_timing, LABELS, MIN_CONFLUENCE, TOT
 from quota import MAX_WATCHLIST, RequestBudget, LocalQuotaWait
 from persistence import AccountStore, clean_preferences, pref_key, merge_history
 from streaming import LiveFeed, TWELVE_TRIAL
-from price_logic import price_logic
 from mobile_camera import show_camera_analysis
 from market import ProviderRateLimit, CATALOG, KRAKEN, INTERVALS, fetch_market, fetch_forex_catalog, closed_candles, freshness, indicators, assessment, historical_check, market_snapshot, forming_candle, fetch_twelve_quote, trigger_description, strong_confluence
 
@@ -557,14 +556,6 @@ def detail(d,symbol, minutes, active=True, historic=False, compact=False, live_d
             st.caption("Sinais somente a favor da tendência EMA 21/50 e com padrão de candle fechado. Rompimentos próximos de LTA/LTB são bloqueados. Cruzamento isolado exige 4/7; rompimento + cruzamento: FORTE. Após cada sinal, espera uma vela fechada sem condição de entrada e uma nova confirmação, por ativo, fonte e período. ✓ WIN / ✕ LOSS: resultado técnico da vela fechada dos avisos de abertura. Setas cinza: leituras tardias, sem aviso de entrada.")
             st.caption("Transmissão não mede o atraso da corretora. Indicadores usam velas fechadas da consulta; não há garantia de entrada ou execução. Opções binárias têm alto risco.")
         if target_zone is not None: st.caption("Área colorida: intervalo da vela-alvo. A vela em formação, quando disponível, usa dados recebidos da fonte.")
-        with st.expander("Lógica do Preço · estudo do PDF"):
-            reading=price_logic(d)
-            st.caption("Classificações aproximadas com velas fechadas; tolerância de 2,5% do intervalo da vela para pavios. Taxa dividida é apenas candidata, sujeita à confirmação visual. Não gera entradas automáticas.")
-            if reading["patterns"]:
-                st.dataframe(pd.DataFrame(reading["patterns"]).rename(columns={"index":"Vela (índice)","direction":"Direção","type":"Padrão"}),hide_index=True,width="stretch")
-                st.dataframe(pd.DataFrame(reading["levels"][-12:]).rename(columns={"index":"Vela (índice)","direction":"Direção","name":"Marcação","price":"Preço"}),hide_index=True,width="stretch")
-            else:
-                st.info("Nenhum padrão classificado nesta janela.")
         with st.expander("Indicadores e detalhes técnicos"):
             if simple:
                 col1,col2,col3,col4=st.columns(4)
@@ -960,7 +951,7 @@ elif page=="Monitor de mercado":
         if "monitor_last_raw" not in st.session_state:
             st.session_state.monitor_last_raw={}
         last_raw=st.session_state.monitor_last_raw
-        signature=(source,minutes,tuple(symbols),"v47")
+        signature=(source,minutes,tuple(symbols),"v45")
         snapshot=st.session_state.get("monitor_snapshot")
         # Faster chart rendering must not increase REST requests or quota.
         cycle_now=pd.Timestamp.now(tz="UTC")
@@ -1089,19 +1080,10 @@ elif page=="Monitor de mercado":
                                 new_readings.append((symbol,direction))
                     if record.get("Aviso de abertura UTC") is not None:
                         opening_signals[symbol]=record["Aviso de abertura UTC"]
-                # Expose a confirmed directional setup even when the provider's
-                # opening quote arrived too late for a truthful entry alert.
-                # This is a technical reading, NOT a retroactive trade signal.
-                display_reading=LABELS[direction]
-                if direction=="AGUARDAR" and technical_label!="AGUARDAR":
-                    bias="COMPRA" if score>0 else "VENDA"
-                    display_reading=f"VIÉS DE {bias} · sem entrada confirmada"
                 state="Dados recentes da fonte" if active else "Vela desatualizada / aguarde nova consulta"
-                if source=="biquote" and not active:
-                    state="Histórico biquote atrasado; gráfico ao vivo não confirma sinais do servidor"
                 if queued: state="Aguardando atualização do fornecedor"
                 elif waiting_rearm: state="Aguardando novas confluências"
-                rows.append({"Ativo":symbol,"Ordem técnica":abs(score) if active else -1,"Dados":state,"Leitura":display_reading,"Leitura registrada (Brasília)":timing["recorded"] if timing else "—","Abertura da vela alvo (Brasília)":timing["opening"] if timing else "—","Fim da vela alvo (Brasília)":timing["closing"] if timing else "—","Atraso após abertura":timing["delay"] if timing else "—","Última vela (Brasília)":stamp.strftime("%d/%m %H:%M"),"Confluência":f"{score:+d}/{TOTAL_CONFLUENCES}" if active else "—"})
+                rows.append({"Ativo":symbol,"Ordem técnica":abs(score) if active else -1,"Dados":state,"Leitura":LABELS[direction],"Leitura registrada (Brasília)":timing["recorded"] if timing else "—","Abertura da vela alvo (Brasília)":timing["opening"] if timing else "—","Fim da vela alvo (Brasília)":timing["closing"] if timing else "—","Atraso após abertura":timing["delay"] if timing else "—","Última vela (Brasília)":stamp.strftime("%d/%m %H:%M"),"Confluência":f"{score:+d}/{TOTAL_CONFLUENCES}" if active else "—"})
                 details[symbol]=(d,active,direction,expiry)
             except ValueError as e:
                 rows.append({"Ativo":symbol,"Dados":str(e),"Leitura":"AGUARDAR · INDISPONÍVEL","Leitura registrada (Brasília)":"—","Abertura da vela alvo (Brasília)":"—","Fim da vela alvo (Brasília)":"—","Atraso após abertura":"—","Última vela (Brasília)":"—","Confluência":"—","Ordem técnica":-1})
@@ -1127,7 +1109,7 @@ elif page=="Monitor de mercado":
                 history[(source,asset,minutes,target)].pop("_opening_bar",None)
                 opening_signals.pop(asset,None)
                 opening_bars.pop(asset,None)
-        cadence="histórico ~1 min; velas ao vivo independentes" if source=="biquote" else "histórico na virada da vela / ~1 min; transmissão contínua" if source=="Kraken" else ("histórico ~1 min" if len(symbols)==1 else "histórico ~5 min (lista)")
+        cadence="histórico na virada da vela / ~1 min; transmissão contínua" if source in ("Kraken","biquote") else ("histórico ~1 min" if len(symbols)==1 else "histórico ~5 min (lista)")
         source_status.caption(f"{source} · {'Atualização automática '+cadence if auto else 'Pausado · use Atualizar análise'} · Brasília")
         if auto and source=="Twelve Data":
             status_host.caption("Consultas automáticas consomem a cota gratuita. Desative quando não estiver acompanhando.")
@@ -1166,8 +1148,6 @@ elif page=="Monitor de mercado":
                     elif opening_alert and direction=="PUT": st.error("↓ VENDA AGORA · PUT")
                     elif direction=="CALL": st.success(short[LABELS["CALL"]])
                     elif direction=="PUT": st.error(short[LABELS["PUT"]])
-                    elif "VIÉS DE COMPRA" in row["Leitura"]: st.info("↑ VIÉS DE COMPRA · SEM ENTRADA")
-                    elif "VIÉS DE VENDA" in row["Leitura"]: st.info("↓ VIÉS DE VENDA · SEM ENTRADA")
                     else: st.warning("AGUARDAR")
                     if row["Fim da vela alvo (Brasília)"]!="—":
                         st.caption("Vela-alvo: "+row["Abertura da vela alvo (Brasília)"]+" — "+row["Fim da vela alvo (Brasília)"])
@@ -1180,8 +1160,6 @@ elif page=="Monitor de mercado":
                                 st.caption("Tendência "+signal["Tendência"].lower()+" · "+signal["Padrão de candle"])
                     elif not active or row["Dados"]=="Aguardando novas confluências":
                         st.caption(str(row["Dados"]))
-                        if "VIÉS DE " in row["Leitura"]:
-                            st.caption("Confluência e candle confirmados, mas sem cotação validada no início da vela-alvo. Não é aviso para operar agora.")
                     if auto and expiry is not None and active:
                         remaining=max(0,int((expiry-now).total_seconds()))
                         # Browser-side countdown keeps ticking independently of Streamlit chart rerenders.
@@ -1239,8 +1217,6 @@ tick();setInterval(tick,250);
                         live_bar=None
                 else:
                     live_bar=None
-            if source=="biquote" and auto and not active:
-                reading_host.caption("O preço ao vivo da biquote chega diretamente ao navegador. A análise só libera CALL/PUT após receber uma vela fechada recente no servidor; não é seguro usar o preço do gráfico como confirmação retroativa.")
             if source=="Twelve Data" and selected=="EUR/USD" and auto and live_bar is None:
                 reading_host.warning("EUR/USD sem preço recente em transmissão: "+str(live_state)+". O gráfico permanece parado até receber uma cotação real. Confira se o plano e a chave Twelve Data permitem WebSocket.")
             elif minutes==1 and auto and live_bar is None and source!="biquote":
