@@ -360,7 +360,6 @@ def broker_chart(d, symbol, minutes, forming=None, source=None):
     bars=bars.dropna(subset=["datetime","open","high","low","close"]).sort_values("datetime").drop_duplicates("datetime",keep="last")
     data=[{"time":int(pd.Timestamp(r.datetime).timestamp()),"open":float(r.open),"high":float(r.high),"low":float(r.low),"close":float(r.close)} for r in bars.itertuples()]
     if not data: return False
-    levels=automatic_levels(d)
     markers=historical_signal_markers(d,minutes)
     html="""<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"><style>
 *{box-sizing:border-box}html,body{margin:0;height:100%;background:#0c0914;color:#f5edff;font-family:Arial,sans-serif;overflow:hidden}
@@ -401,8 +400,6 @@ if(window.LightweightCharts){
  const candles=chart.addCandlestickSeries({upColor:'#b16cff',downColor:'#f43f5e',borderUpColor:'#b16cff',borderDownColor:'#f43f5e',wickUpColor:'#b16cff',wickDownColor:'#f43f5e',priceLineVisible:true});
  candles.setData(data);
  const lineStyles=LightweightCharts.LineStyle;
- for(const value of levels.support){candles.createPriceLine({price:value,color:'#a78bfa',lineWidth:1,lineStyle:lineStyles.Dashed,axisLabelVisible:true,title:'SUPORTE'});}
- for(const value of levels.resistance){candles.createPriceLine({price:value,color:'#fb7185',lineWidth:1,lineStyle:lineStyles.Dashed,axisLabelVisible:true,title:'RESISTÊNCIA'});}
  // Historical CALL/PUT markers identify the candle following a closed-candle signal.
  // They are not executable entry timestamps and never mark an unobserved future candle.
  candles.setMarkers(__MARKERS__);
@@ -466,8 +463,8 @@ if(window.LightweightCharts){
        status.style.color='#f0c77a';
      }finally{restBusy=false}
    }
-   setInterval(pollQuote,1500);
-   setTimeout(pollQuote,250);
+   setInterval(pollQuote,1000);
+   setTimeout(pollQuote,100);
    setInterval(()=>{if(!disposed&&lastTickAt&&Date.now()-lastTickAt>15000){status.textContent='Sem preços recentes · aguardando';status.style.color='#f0c77a'}},3000);
    window.addEventListener('pagehide',()=>{disposed=true;if(connection)connection.stop().catch(()=>{})});
  }
@@ -508,8 +505,8 @@ if(window.LightweightCharts){
  new ResizeObserver(()=>chart.resize(root.clientWidth,root.clientHeight)).observe(root);
 }else{document.getElementById('clock').textContent='Biblioteca do gráfico indisponível.'}
 </script></body></html>"""
-    html=html.replace("__MARKERS__",json.dumps(markers,separators=(",",":"))).replace("__LEVELS__",json.dumps(levels,separators=(",",":"))).replace("__DATA__",json.dumps(data,separators=(",",":"))).replace("__BIQUOTE__","true" if source=="biquote" else "false").replace("__KRAKEN__","true" if source=="Kraken" and symbol in KRAKEN else "false").replace("__SYMBOL__",symbol if source in ("Kraken","biquote") else "").replace("__MINUTES__",str(minutes)).replace("__PERIOD__",str(minutes*60)).replace("__LABEL__",symbol.replace("<","").replace(">","")[:30]+" · M"+str(minutes)+" · Fonte externa (não Hiove)").replace("__COUNT__",str(len(data)))
-    components.html(html,height=590,scrolling=False)
+    html=html.replace("__MARKERS__",json.dumps(markers,separators=(",",":"))).replace("__DATA__",json.dumps(data,separators=(",",":"))).replace("__BIQUOTE__","true" if source=="biquote" else "false").replace("__KRAKEN__","true" if source=="Kraken" and symbol in KRAKEN else "false").replace("__SYMBOL__",symbol if source in ("Kraken","biquote") else "").replace("__MINUTES__",str(minutes)).replace("__PERIOD__",str(minutes*60)).replace("__LABEL__",symbol.replace("<","").replace(">","")[:30]+" · M"+str(minutes)+" · Fonte externa (não Hiove)").replace("__COUNT__",str(len(data)))
+    components.html(html,height=680,scrolling=False)
     return True
 
 def detail(d,symbol, minutes, active=True, historic=False, compact=False, live_direction=None,target_zone=None, simple=False, forming=None, closing_at=None, chart_key=None, overlays=True, forming_sampled=False, source=None):
@@ -687,8 +684,8 @@ if page=="Monitor de mercado":
             source=st.selectbox("Fonte de cotações",allowed_sources,key="monitor_source")
         else:
             st.caption("Fonte de cotações: biquote (gratuita, sem cadastro)" if source=="biquote" else "Fonte de cotações: Twelve Data")
-        audio=st.checkbox("Som para alertas CALL e PUT",value=False,key="monitor_sound")
-        st.caption("O navegador pode bloquear sons automáticos.")
+        audio=st.checkbox("🔊 Alertas sonoros automáticos (CALL e PUT)",value=True,key="monitor_sound")
+        st.caption("Som ativado por padrão. O navegador pode exigir um clique na página para permitir a reprodução; alertas dependem da atualização dos dados.")
         extra=""
         if source in ("Twelve Data","biquote"):
             extra=st.text_input("Adicionar símbolo não listado (opcional)",placeholder="Ex.: GBP/CHF ou IBM",key="extra_symbol_"+category).strip().upper()
@@ -985,7 +982,7 @@ tick();setInterval(tick,250);
                 if observed is not None and partial is None:
                     st.caption("Histórico: "+observed.tz_convert(BRASIL).strftime("%H:%M:%S"))
             closing_at=partial.datetime.iloc[-1]+pd.Timedelta(minutes=minutes) if partial is not None else expiry if active else None
-            chart_column,alerts_column=st.columns([3.7,1.35],gap="small",vertical_alignment="top")
+            chart_column,alerts_column=st.columns([4.5,1.25],gap="small",vertical_alignment="top")
             with chart_column:
                 detail(d,selected,minutes,active,compact=compact,live_direction=direction,target_zone=zone,simple=True,forming=partial,
                        closing_at=closing_at,chart_key=f"terminal_{source}_{selected}_{minutes}_{compact}",overlays=overlays,source=source,forming_sampled=partial_sampled)
