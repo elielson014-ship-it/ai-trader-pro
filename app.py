@@ -914,7 +914,7 @@ elif page=="Monitor de mercado":
         st.info("Escolha pelo menos um ativo no menu lateral para analisar.")
         st.stop()
     streaming_allowed=auto and (source in ("Kraken","biquote") or any(s in TWELVE_TRIAL for s in symbols))
-    @st.fragment(run_every=(None if not auto else 12 if source=="biquote" else 20 if source=="Kraken" else 30))
+    @st.fragment(run_every=(None if not auto else 60 if source=="biquote" else 20 if source=="Kraken" else 30))
     def monitor():
         # Callbacks execute before a fragment rerun. Process a click before
         # fetching data or rebuilding alert widgets (which may expire).
@@ -1093,6 +1093,13 @@ elif page=="Monitor de mercado":
                 display_reading=LABELS[direction]
                 if direction=="AGUARDAR" and technical_bias:
                     display_reading=f"VIÉS DE {technical_bias} · SEM ENTRADA"
+                if source=="biquote" and not active:
+                    # Distinguish a delayed provider candle from a strategy that
+                    # has no validated pattern. Do not create an entry from
+                    # browser-only prices.
+                    state += " · sinais aguardam OHLC fechado atualizado"
+                elif source=="biquote" and active and technical_label=="AGUARDAR":
+                    state="Cotação válida · sem confluência confirmada nesta vela"
                 if queued: state="Aguardando atualização do fornecedor"
                 elif waiting_rearm: state="Aguardando novas confluências"
                 rows.append({"Ativo":symbol,"Ordem técnica":abs(score) if active else -1,"Dados":state,"Leitura":display_reading,"Leitura registrada (Brasília)":timing["recorded"] if timing else "—","Abertura da vela alvo (Brasília)":timing["opening"] if timing else "—","Fim da vela alvo (Brasília)":timing["closing"] if timing else "—","Atraso após abertura":timing["delay"] if timing else "—","Última vela (Brasília)":stamp.strftime("%d/%m %H:%M"),"Confluência":f"{score:+d}/{TOTAL_CONFLUENCES}" if active else "—"})
