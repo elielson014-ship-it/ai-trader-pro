@@ -13,10 +13,10 @@ from alerting import alert_direction, target_timing, LABELS
 from quota import MAX_WATCHLIST, RequestBudget, LocalQuotaWait
 from market import ProviderRateLimit, CATALOG, KRAKEN, INTERVALS, fetch_market, fetch_forex_catalog, closed_candles, freshness, indicators, assessment, historical_check
 
-st.set_page_config(page_title="AI TRADER PRO | Terminal", page_icon="📈", layout="wide")
+st.set_page_config(page_title="V.E.R.A IA", page_icon="📈", layout="wide", initial_sidebar_state="auto")
 st.markdown("""
 <style>
-.block-container{max-width:1460px;padding-top:2rem;padding-bottom:2.5rem}
+.block-container{max-width:1160px;padding-top:2rem;padding-bottom:2.5rem}
 [data-testid="stSidebar"]{border-right:1px solid #223149}
 [data-testid="stMetric"]{padding:16px 18px;background:#131e30;border:1px solid #253750;border-radius:14px}
 [data-testid="stMetricLabel"]{color:#97a9c2;font-size:.85rem}
@@ -24,12 +24,12 @@ st.markdown("""
 [data-testid="stVerticalBlockBorderWrapper"]{border-radius:15px}
 .stButton button,.stDownloadButton button,.stFormSubmitButton button{border-radius:10px;font-weight:600}
 .brand{display:flex;align-items:center;gap:12px;margin-bottom:12px}
-.brand-icon{background:linear-gradient(145deg,#36e0bd,#1489a5);color:#08121d;border-radius:13px;width:40px;height:40px;display:grid;place-items:center;font-size:23px;font-weight:800}
+.brand-icon{background:linear-gradient(145deg,#36e0bd,#1489a5);color:#08121d;border-radius:12px;width:42px;height:42px;display:grid;place-items:center;font-size:27px;font-weight:900;letter-spacing:-.08em}
 .brand-name{font-size:1.17rem;font-weight:800;letter-spacing:.045em;color:#e7eefb}
 .brand-name span{color:#31d9b5}
 .eyebrow{color:#8ea5bf;font-size:.72rem;text-transform:uppercase;letter-spacing:.12em;font-weight:700}
-.hero{background:radial-gradient(ellipse at 100% 0%,#174657 0%,transparent 60%),linear-gradient(125deg,#142338,#101827);border:1px solid #29455b;border-radius:20px;padding:26px 30px;margin-bottom:22px}
-.hero h1{font-size:clamp(1.7rem,3vw,2.7rem);line-height:1.1;margin:8px 0;color:#f0f6ff;font-weight:760;letter-spacing:-.05em}
+.hero{background:radial-gradient(ellipse at 100% 0%,#174657 0%,transparent 70%),linear-gradient(125deg,#142338,#101827);border:1px solid #29455b;border-radius:18px;padding:18px 24px;margin-bottom:8px}
+.hero h1{font-size:clamp(1.6rem,2.5vw,2.2rem);line-height:1.1;margin:4px 0 8px;color:#f0f6ff;font-weight:760;letter-spacing:-.05em}
 .hero p{margin:0;color:#a8bdd4}
 .demo-strip{background:#0e2c2d;border:1px solid #1e655c;border-radius:12px;color:#7ce8cf;padding:11px 16px;font-size:.84rem;font-weight:700;letter-spacing:.045em;margin-bottom:16px}
 .replay-title{font-size:1.3rem;font-weight:740;color:#e9f1ff;letter-spacing:-.025em}
@@ -52,10 +52,10 @@ SHARE_KRAKEN = str(secret("KRAKEN_EXTERNAL_LICENSE") or "").lower() == "true"
 BRASIL = ZoneInfo("America/Sao_Paulo")
 
 def brand():
-    st.markdown('<div class="brand"><div class="brand-icon">↗</div><div class="brand-name">AI TRADER <span>PRO</span></div></div>',unsafe_allow_html=True)
+    st.markdown('<div class="brand"><div class="brand-icon">V</div><div class="brand-name">V.E.R.A <span>IA</span></div></div>',unsafe_allow_html=True)
 
 def hero(title, description):
-    st.markdown(f'<div class="hero"><div class="eyebrow">AI TRADER PRO / Terminal de análise</div><h1>{title}</h1><p>{description}</p></div>',unsafe_allow_html=True)
+    st.markdown(f'<div class="hero"><h1>{title}</h1><p>{description}</p></div>',unsafe_allow_html=True)
 
 def logout():
     try: st.session_state.auth_api.auth.sign_out()
@@ -84,7 +84,7 @@ if not user:
     left,center,right=st.columns([1,2,1])
     with center:
         brand()
-        hero("Seu terminal de mercado","Acesso privado • Análise técnica educacional")
+        hero("Bem-vindo à V.E.R.A IA","Entre para acessar sua análise de mercado.")
         t1,t2=st.tabs(["Entrar","Solicitar acesso"])
         with t1:
             with st.form("login", clear_on_submit=True):
@@ -110,7 +110,7 @@ if not user:
                         create_client(URL,ANON).auth.sign_up({"email":email2.strip(),"password":p1})
                         st.success("Solicitação recebida. Confirme seu e-mail, se solicitado, e aguarde a aprovação.")
                     except Exception: st.error("Não foi possível concluir o cadastro.")
-        st.caption("Acesso sujeito à aprovação. Sem conexão com corretoras. • Versão 3.5")
+        st.caption("Acesso sujeito à aprovação. Sem conexão com corretoras. • Versão 4.0")
     st.stop()
 
 email=(getattr(user,"email","") or "").lower()
@@ -127,12 +127,11 @@ def check_access(current_user):
 access=check_access(user)
 with st.sidebar:
     brand()
-    st.caption("TERMINAL PRIVADO")
-    st.write(email)
     st.caption("Administrador" if is_admin else "Conta pessoal")
-    st.button("Sair",on_click=logout,width="stretch")
-    st.divider()
 if access not in ("admin","approved"):
+    with st.sidebar:
+        st.write(email)
+        st.button("Sair",on_click=logout,width="stretch")
     st.error("Acesso bloqueado." if access=="blocked" else "Seu cadastro está aguardando aprovação ou confirmação de e-mail.")
     st.stop()
 if st.session_state.get("analysis_owner") != str(user.id):
@@ -142,9 +141,15 @@ if st.session_state.get("analysis_owner") != str(user.id):
 with st.sidebar:
     pages=["Monitor de mercado","Simulador de opções binárias","Análise CSV","Metodologia"]
     if is_admin: pages.append("Administração")
-    page=st.radio("Navegação",pages,label_visibility="collapsed")
+    page=st.radio("Navegação",pages,label_visibility="collapsed",format_func=lambda name: {
+        "Monitor de mercado":"Analisar mercado","Simulador de opções binárias":"Treinar (demo)",
+        "Análise CSV":"Importar histórico","Metodologia":"Como funciona","Administração":"Usuários"
+    }[name])
     st.divider()
-    st.caption("Análise educacional • Simulação sem dinheiro real • Versão 3.5")
+    with st.expander("Minha conta"):
+        st.write(email)
+        st.button("Sair",on_click=logout,width="stretch")
+    st.caption("V.E.R.A IA · Versão 4.0")
 
 def chart(d, title, compact=False,target_zone=None):
     x=d.datetime.dt.tz_convert(BRASIL) if "datetime" in d.columns else d.index
@@ -165,37 +170,44 @@ def chart(d, title, compact=False,target_zone=None):
         f.update_xaxes(range=[(x.iloc[0]-step*.5).isoformat(),(hi+step*.4).isoformat()])
     st.plotly_chart(f,width="stretch",config={"displaylogo":False})
 
-def detail(d,symbol, minutes, active=True, historic=False, compact=False, live_direction=None,target_zone=None):
+def detail(d,symbol, minutes, active=True, historic=False, compact=False, live_direction=None,target_zone=None, simple=False):
     a=d.iloc[-1]
     label,score,votes=assessment(d)
     label=label if active or historic else "AGUARDAR • DADOS ANTIGOS"
     if live_direction is not None: label=LABELS[live_direction]
-    if not compact:
+    if not compact and not simple:
         col1,col2,col3,col4=st.columns(4)
         col1.metric("Último fechamento",f"{a.close:.6g}")
         col2.metric("RSI 14",f"{a['RSI 14']:.1f}")
         col3.metric("EMA 9",f"{a['EMA 9']:.6g}")
         col4.metric("EMA 21",f"{a['EMA 21']:.6g}")
     with st.container(border=True):
-        st.subheader(symbol+" · "+str(minutes)+" min")
-        if "ALTA" in label.upper(): st.success(label)
-        elif "BAIXA" in label.upper(): st.error(label)
-        else: st.warning(label)
-        st.caption(f"Confluência técnica: {score:+d}/4. Não é probabilidade de acerto nem previsão validada." if active or historic else "Leitura atual indisponível: dados antigos.")
-        if compact:
+        if not simple:
+            st.subheader(symbol+" · "+str(minutes)+" min")
+            if "ALTA" in label.upper(): st.success(label)
+            elif "BAIXA" in label.upper(): st.error(label)
+            else: st.warning(label)
+            st.caption(f"Confluência técnica: {score:+d}/4. Não é probabilidade de acerto nem previsão validada." if active or historic else "Leitura atual indisponível: dados antigos.")
+        if compact and not simple:
             col1,col2=st.columns(2)
             col1.metric("Último fechamento",f"{a.close:.6g}")
             col2.metric("RSI 14",f"{a['RSI 14']:.1f}")
         chart(d.tail(40 if compact else 80) if target_zone is not None else d.tail(60 if compact else 100),symbol,compact=compact,target_zone=target_zone)
         if target_zone is not None: st.caption("Área colorida: intervalo da vela-alvo. Nenhuma cotação futura foi desenhada.")
-        with st.expander("Como os indicadores chegaram a essa leitura"):
+        with st.expander("Indicadores e detalhes técnicos"):
+            if simple:
+                col1,col2,col3,col4=st.columns(4)
+                col1.metric("Último fechamento",f"{a.close:.6g}")
+                col2.metric("RSI 14",f"{a['RSI 14']:.1f}")
+                col3.metric("EMA 9",f"{a['EMA 9']:.6g}")
+                col4.metric("EMA 21",f"{a['EMA 21']:.6g}")
+                st.caption(f"Confluência: {score:+d}/4. Não é probabilidade de acerto.")
             for name,v in votes.items(): st.write(f"{name}: "+("alta" if v>0 else "baixa" if v<0 else "neutro"))
-        with st.expander("Histórico de indicadores"):
             st.dataframe(d.tail(20),width="stretch")
         if historic:
             h,n=historical_check(d,minutes)
             st.caption(f"Verificação ilustrativa neste histórico: {h}/{n} leituras coincidiram com a direção da vela seguinte (empates e lacunas de horário excluídos quando há datas). Não é validação fora da amostra." if n else "Histórico insuficiente para verificar leituras passadas.")
-            st.download_button("Baixar indicadores CSV",d.to_csv(index=False).encode("utf-8"),"analise_ai_trader_pro.csv","text/csv")
+            st.download_button("Baixar indicadores CSV",d.to_csv(index=False).encode("utf-8"),"analise_vera_ia.csv","text/csv")
 
 @st.cache_data(ttl=60,max_entries=60,show_spinner=False)
 def kraken_cached(symbol,minutes):
@@ -233,96 +245,91 @@ def forex_catalog_cached(key):
         return [{"symbol": p, "group": "Não confirmado", "base": "", "quote": ""} for p in CATALOG["Forex"]], str(exc)
 
 if page=="Monitor de mercado":
-    compact=st.toggle("Modo lado a lado",key="compact_monitor",help="Reduz o monitor para uma janela estreita, sem alterar as regras de análise.")
-    if compact:
-        st.markdown("""<style>
-        .block-container{max-width:820px;padding:1rem 1rem 1.5rem!important}
-        .hero{padding:14px 16px;margin-bottom:3px;border-radius:13px}
-        .hero h1{font-size:1.45rem;margin:4px 0}
-        .hero p{font-size:.82rem;line-height:1.35}
-        .eyebrow{font-size:.62rem}
-        [data-testid="stMetric"]{padding:9px 11px;border-radius:10px}
-        [data-testid="stMetricValue"]{font-size:1.18rem}
-        [data-testid="stMarkdownContainer"] p{line-height:1.35}
-        @media(max-width:480px){.block-container{padding:.6rem!important}}
-        </style>""",unsafe_allow_html=True)
-        hero("Monitor compacto","Velas fechadas · Acompanhe em uma janela separada.")
-        with st.expander("Como dividir a tela no computador"):
-            st.markdown("**Windows:** coloque o AI TRADER PRO em uma janela própria do navegador. Pressione Windows + ← nessa janela; depois escolha outra janela para a direita. Feche o menu lateral deste app usando a seta no topo da barra lateral. Mantenha as duas janelas abertas. Este terminal não incorpora sites externos, não acessa sua conta nem executa ordens.")
-    else:
-        hero("Monitor de mercado","Acompanhe velas fechadas, tendências e a atualidade das cotações.")
+    hero("Analisar mercado","Escolha o mercado e os ativos. Veja a leitura abaixo.")
     allowed_sources=[]
     if is_admin or SHARE_KRAKEN: allowed_sources.append("Kraken")
     if is_admin or SHARE_TWELVE: allowed_sources.append("Twelve Data")
     if not allowed_sources:
-        st.info("O monitor de cotações está reservado ao administrador até obter autorização de exibição a terceiros. O simulador e a análise CSV continuam disponíveis no menu.")
+        st.info("As cotações estão reservadas ao administrador até obter autorização de exibição a terceiros. Você pode usar Treinar (demo) ou Importar histórico no menu.")
         st.stop()
-    with st.expander("Configurações · fonte, ativos e atualização",expanded=not compact):
-        if compact:
-            c1=c2=c3=st
+    markets=[category for category in CATALOG if "Twelve Data" in allowed_sources or category=="Criptomoedas"]
+    c1,c2=st.columns([2,1])
+    category=c1.selectbox("Mercado",markets,index=markets.index("Criptomoedas"),key="simple_market")
+    period=c2.selectbox("Tempo da vela",list(INTERVALS),index=1,key="monitor_period")
+    minutes=INTERVALS[period]
+    # Forex, stocks and commodities select Twelve Data automatically.
+    source="Kraken" if category=="Criptomoedas" and "Kraken" in allowed_sources else "Twelve Data"
+    assets_slot=st.container()
+    toggles_slot=st.container()
+    with toggles_slot:
+        a,b=st.columns(2)
+        auto=a.toggle("Atualizar automaticamente",value=False,key="monitor_auto",help="Atualiza enquanto a página está aberta, respeitando os limites do fornecedor.")
+        compact=b.toggle("Tela lado a lado",key="compact_monitor",help="Reduz a largura e o gráfico para usar em uma janela separada.")
+    if compact:
+        st.markdown("""<style>
+        .block-container{max-width:820px;padding:1rem 1rem 1.5rem!important}
+        .hero{padding:12px 16px}
+        .hero h1{font-size:1.45rem}
+        @media(max-width:480px){.block-container{padding:.6rem!important}}
+        </style>""",unsafe_allow_html=True)
+    with st.expander("Configurações avançadas"):
+        if category=="Criptomoedas":
+            source=st.selectbox("Fonte de cotações",allowed_sources,key="monitor_source")
         else:
-            c1,c2,c3=st.columns([1.15,1.4,1])
-        source=c1.selectbox("Fonte",allowed_sources,key="monitor_source")
-        categories=["Criptomoedas"] if source=="Kraken" else list(CATALOG)
-        category=c2.selectbox("Mercado",categories,key="monitor_category_"+source)
-        period=c3.selectbox("Temporalidade",list(INTERVALS),index=1,key="monitor_period")
-        minutes=INTERVALS[period]
-        opts=list(CATALOG[category])
-        if source=="Twelve Data" and category=="Forex":
-            if not DATA_KEY:
-                st.info("Conecte a chave TWELVE_DATA_API_KEY nos Secrets do Streamlit para consultar o catálogo e as cotações.")
-                st.stop()
-            with st.spinner("Carregando catálogo de moedas..."):
-                try:
-                    catalog, catalog_error = forex_catalog_cached(DATA_KEY)
-                except LocalQuotaWait as exc:
-                    # Don't cache the denial; use known catalog if this session loaded it.
-                    catalog = st.session_state.get("last_forex_catalog") or [{"symbol": p, "group": "Não confirmado", "base": "", "quote": ""} for p in CATALOG["Forex"]]
-                    catalog_error = str(exc)
-                else:
-                    if not catalog_error: st.session_state.last_forex_catalog = catalog
-            opts = [item["symbol"] for item in catalog]
-            if catalog_error:
-                st.warning(f"Catálogo da fonte indisponível. Exibindo {len(opts)} pares de reserva, sem confirmação de cobertura. Tente novamente mais tarde.")
-            else:
-                st.success(f"{len(opts)} pares Forex no catálogo da Twelve Data")
-            st.caption("Pesquise o símbolo no campo Ativos a acompanhar. O catálogo inclui pares principais, cruzados e exóticos; o plano pode restringir cotações individuais.")
-            groups = {"Major": "Principal", "Minor": "Cruzado / secundário", "Exotic": "Exótico"}
-            if st.checkbox("Ver lista de todas as paridades de moedas",key="catalog_show"):
-                table = pd.DataFrame([{"Par": item["symbol"], "Grupo": groups.get(item["group"], item["group"]), "Moeda base": item["base"], "Moeda cotada": item["quote"]} for item in catalog])
-                st.dataframe(table, hide_index=True, width="stretch", height=400)
-                st.caption("A listagem é uma referência de símbolos, não uma verificação de mercado aberto ou disponibilidade no plano.")
-        if source=="Twelve Data":
-            extra=st.text_input("Adicionar símbolo da Twelve Data (opcional)",placeholder="Ex.: GBP/CHF ou IBM").strip().upper()
-            if extra:
-                if re.fullmatch(r"[A-Z0-9./:_-]{1,30}",extra):
-                    if extra not in opts: opts.append(extra)
-                else: st.warning("Símbolo inválido. Use letras, números e separadores de ticker.")
-        defaults = opts[:1] if source=="Twelve Data" and category=="Forex" else opts[:2]
-        symbols=st.multiselect("Ativos a acompanhar",opts,default=defaults,max_selections=MAX_WATCHLIST,key="selection_"+source+"_"+category, placeholder="Digite ou selecione o símbolo da moeda")
-        st.caption(f"{len(symbols)}/{min(MAX_WATCHLIST,len(opts))} ativos selecionados nesta categoria. A cobertura depende da fonte e do plano.")
-        st.caption("Leituras técnicas descritivas, não sinais garantidos de operação. Opções binárias têm alto risco de perda.")
-        st.caption("Kraken: consulta pública de cripto, sem chave." if source=="Kraken" else "Twelve Data: até 20 ativos por categoria, consultados em rodízio. Ouro e petróleo dependem do plano. Espera e dados antigos são identificados no painel.")
-        if source=="Twelve Data" and not DATA_KEY:
-            st.info("Conecte a chave TWELVE_DATA_API_KEY nos Secrets do Streamlit. A fonte não foi consultada.")
-            st.stop()
-        if not symbols:
-            st.info("Selecione ao menos um ativo.")
-            st.stop()
-        auto=st.toggle("Atualização automática enquanto esta página estiver aberta",value=False,key="monitor_auto")
+            st.caption("Fonte de cotações: Twelve Data")
         audio=st.checkbox("Som para alertas CALL e PUT",value=False,key="monitor_sound")
-        st.caption("CALL (compra): viés de alta; PUT (venda): viés de baixa. Os alertas descrevem a regra técnica e não são instruções de entrada. Sons distintos: ascendente para CALL e descendente para PUT. O navegador pode bloquear o som automático.")
+        st.caption("O navegador pode bloquear sons automáticos.")
+        extra=""
         if source=="Twelve Data":
-            st.caption("Cache de 5 minutos por ativo; até 6 novas consultas por minuto no aplicativo, com cota conservadora compartilhada de 720 consultas em 24 horas. A fonte pode impor limites antes disso. Ative a atualização automática para continuar o rodízio; sem ela, use Consultar / atualizar. Não é uma cotação simultânea em tempo real.")
+            extra=st.text_input("Adicionar símbolo não listado (opcional)",placeholder="Ex.: GBP/CHF ou IBM",key="extra_symbol_"+category).strip().upper()
+            st.caption("Até 20 ativos; consultas em rodízio com cache de 5 minutos, até 6 novas consultas/minuto e 720/24h no app. A fonte pode limitar antes disso. Ouro, petróleo e outros ativos dependem do plano.")
         else:
-            st.caption("Cache de 1 minuto por ativo. Preços externos podem divergir de outras plataformas.")
+            st.caption("Kraken: cache de 1 minuto por ativo, sem chave.")
+        st.markdown("**Usar ao lado da corretora**")
+        st.caption("Abra cada página em uma janela própria. No Windows, use Win + ← e Win + → para dividir a tela. Recolha o menu lateral se precisar. O app não acessa contas nem executa ordens.")
+        if source=="Twelve Data" and category=="Forex":
+            show_catalog=st.checkbox("Ver lista completa de paridades",key="catalog_show")
+        else:
+            show_catalog=False
+        catalog_slot=st.container()
+    if source=="Twelve Data" and not DATA_KEY:
+        st.info("A fonte de cotações precisa da configuração TWELVE_DATA_API_KEY nos Secrets do Streamlit. Escolha criptomoedas na Kraken se disponível.")
+        st.stop()
+    opts=list(CATALOG[category])
+    if source=="Twelve Data" and category=="Forex":
+        with st.spinner("Carregando pares de moedas..."):
+            try:
+                catalog,catalog_error=forex_catalog_cached(DATA_KEY)
+            except LocalQuotaWait as exc:
+                catalog=st.session_state.get("last_forex_catalog") or [{"symbol":p,"group":"Não confirmado","base":"","quote":""} for p in CATALOG["Forex"]]
+                catalog_error=str(exc)
+            else:
+                if not catalog_error: st.session_state.last_forex_catalog=catalog
+        opts=[item["symbol"] for item in catalog]
+        with catalog_slot:
+            st.caption(f"{len(opts)} pares no catálogo"+(" de reserva; cobertura não confirmada." if catalog_error else " da Twelve Data; disponibilidade depende do plano."))
+            if show_catalog:
+                groups={"Major":"Principal","Minor":"Cruzado / secundário","Exotic":"Exótico"}
+                st.dataframe(pd.DataFrame([{"Par":item["symbol"],"Grupo":groups.get(item["group"],item["group"]),"Moeda base":item["base"],"Moeda cotada":item["quote"]} for item in catalog]),hide_index=True,width="stretch",height=400)
+    if extra:
+        if re.fullmatch(r"[A-Z0-9./:_-]{1,30}",extra):
+            if extra not in opts: opts.append(extra)
+        else:
+            with catalog_slot: st.warning("Símbolo inválido.")
+    defaults=opts[:1] if category=="Forex" else opts[:2]
+    with assets_slot:
+        symbols=st.multiselect("Ativos a acompanhar",opts,default=defaults,max_selections=MAX_WATCHLIST,key="selection_"+source+"_"+category,placeholder="Digite o nome ou símbolo")
+        st.caption(f"{len(symbols)} de até {min(MAX_WATCHLIST,len(opts))} ativos selecionados"+(f" · {len(opts)} pares no catálogo" if category=="Forex" else "")+".")
+    if not symbols:
+        st.info("Escolha pelo menos um ativo para analisar.")
+        st.stop()
     @st.fragment(run_every=15)
     def monitor():
         current=get_verified_user()
         auth_status=check_access(current)
         if auth_status not in ("admin","approved") or (auth_status!="admin" and not (SHARE_KRAKEN if source=="Kraken" else SHARE_TWELVE)):
             st.error("Acesso ao monitor indisponível."); return
-        manual=st.button("Consultar / atualizar",width="content")
+        manual=st.button("Atualizar análise",type="primary",width="stretch")
         rows=[]
         details={}
         if "monitor_history" not in st.session_state:
@@ -396,52 +403,48 @@ if page=="Monitor de mercado":
                     details[asset]=(series,False,"AGUARDAR",None)
                     row.update({"Leitura":"AGUARDAR","Dados":"Vela-alvo encerrada; aguarde nova consulta","Ordem técnica":-1,"Confluência":"—","Abertura da vela alvo (Brasília)":"—","Fim da vela alvo (Brasília)":"—","Leitura registrada (Brasília)":"—","Atraso após abertura":"—"})
         new_readings=[(asset,direction) for asset,direction in new_readings if asset in details and details[asset][2]==direction]
-        st.caption("Última verificação de consultas: "+snapshot["checked_at"].tz_convert(BRASIL).strftime("%H:%M:%S")+" · Painel: "+now.tz_convert(BRASIL).strftime("%H:%M:%S")+" · Fonte: "+source)
+        st.caption(f"{source} · Última consulta: {snapshot['checked_at'].tz_convert(BRASIL).strftime('%H:%M:%S')} · Horário de Brasília")
         if waiting:
-            st.info(f"{waiting} de {len(symbols)} ativos aguardam nova consulta. Nenhum alerta direcional é emitido para esses ativos enquanto estiverem na fila.")
-        if new_readings:
-            st.info("Novos alertas técnicos: " + ", ".join(f"{symbol}: {direc}" for symbol,direc in new_readings))
-            if audio:
-                types={direc for _,direc in new_readings}
-                st.audio(alert_wav(next(iter(types)) if len(types)==1 else "MIXED"),format="audio/wav",autoplay=True)
+            st.info(f"{waiting} de {len(symbols)} ativos aguardam nova consulta. Não há alerta para ativos na fila.")
+        if new_readings and audio:
+            types={direc for _,direc in new_readings}
+            st.audio(alert_wav(next(iter(types)) if len(types)==1 else "MIXED"),format="audio/wav",autoplay=True)
         ranking=pd.DataFrame(rows).sort_values("Ordem técnica",ascending=False).drop(columns="Ordem técnica")
-        st.markdown("**Alertas de direção e identificação da vela-alvo**")
-        st.caption("Leitura dos indicadores sobre a próxima vela do fornecedor. Não é ordem de compra/venda, não confirma mercado aberto nem preço da corretora. Abertura e fechamento são os horários teóricos da vela na fonte. O atraso informa quando a leitura apareceu depois da abertura; não é um horário recomendado de entrada.")
-        active_rows=[row for row in ranking.to_dict("records") if row["Leitura"] in (LABELS["CALL"],LABELS["PUT"])]
-        # Compact mode always shows all selected assets; desktop uses prominent cards for current alerts and the full table.
-        card_rows=ranking.to_dict("records") if compact else active_rows
-        if not active_rows and not compact:
-            st.warning("AGUARDAR · Nenhum alerta direcional atual nos ativos selecionados.")
-        if compact:
-            st.caption(f"{source} · M{minutes} · Atualização {'automática' if auto else 'manual'}")
-        for i in range(0,len(card_rows),1 if compact else 3):
-            group=card_rows[i:i+(1 if compact else 3)]
-            cols=[st] if compact else st.columns(len(group))
-            for slot,row in zip(cols,group):
-                with slot.container(border=True):
-                    st.markdown(f"**{row['Ativo']} · M{minutes}**")
-                    if row["Leitura"]==LABELS["CALL"]: st.success(row["Leitura"])
-                    elif row["Leitura"]==LABELS["PUT"]: st.error(row["Leitura"])
-                    else: st.warning(row["Leitura"])
-                    if row["Fim da vela alvo (Brasília)"]!="—":
-                        st.markdown("**Vela-alvo (Brasília)**")
-                        st.write("Abre: "+row["Abertura da vela alvo (Brasília)"])
-                        st.write("Fecha: "+row["Fim da vela alvo (Brasília)"])
-                        st.caption("Alerta registrado: "+row["Leitura registrada (Brasília)"]+" · "+row["Atraso após abertura"]+" após abertura.")
-                    st.caption(str(row["Dados"])+" · Confluência "+str(row["Confluência"]))
-        if not compact:
-            st.markdown("**Todos os ativos selecionados**")
-            st.dataframe(ranking,hide_index=True,width="stretch")
+        short={LABELS["CALL"]:"↑ ALTA (CALL)",LABELS["PUT"]:"↓ BAIXA (PUT)",LABELS["AGUARDAR"]:"AGUARDAR"}
+        st.subheader("Resultado da análise")
+        st.caption("Leitura técnica, não ordem de operação. Opções binárias têm alto risco. Cotações podem divergir da corretora.")
+        overview=ranking[["Ativo","Leitura","Fim da vela alvo (Brasília)","Dados"]].copy()
+        overview["Leitura"]=overview["Leitura"].map(lambda value:short.get(value,value))
+        overview=overview.rename(columns={"Fim da vela alvo (Brasília)":"Vela-alvo até","Dados":"Situação"})
+        # One compact overview for the entire watchlist; no repeated cards or large technical table.
+        if len(symbols)>1 or not details:
+            st.dataframe(overview,hide_index=True,width="stretch",height=min(390,36*(len(overview)+1)+3))
         if details:
-            selected=st.selectbox("Ver gráfico do ativo",list(details),key="detail_"+source+"_"+category)
+            selected=st.selectbox("Gráfico e leitura do ativo",list(details),key="detail_"+source+"_"+category) if len(details)>1 else next(iter(details))
             d,active,direction,expiry=details[selected]
-            if not active: st.warning("Leitura indisponível para a vela atual: dados antigos ou na fila de atualização.")
-            else:
-                remaining=max(0,int((expiry-now).total_seconds()))
-                st.caption(f"Fim teórico da próxima vela na fonte: {expiry.tz_convert(BRASIL).strftime('%H:%M:%S')} (Brasília) · {remaining//60:02d}:{remaining%60:02d} restantes na verificação do painel.")
+            row=next(r for r in rows if r["Ativo"]==selected)
+            with st.container(border=True):
+                st.markdown(f"**{selected} · M{minutes}**")
+                if direction=="CALL": st.success(short[LABELS["CALL"]])
+                elif direction=="PUT": st.error(short[LABELS["PUT"]])
+                else: st.warning("AGUARDAR")
+                if row["Fim da vela alvo (Brasília)"]!="—":
+                    left,right=st.columns(2)
+                    left.markdown("**Vela abre**\n\n"+row["Abertura da vela alvo (Brasília)"])
+                    right.markdown("**Vela fecha**\n\n"+row["Fim da vela alvo (Brasília)"])
+                    st.caption("Leitura registrada: "+row["Leitura registrada (Brasília)"]+" · "+row["Atraso após abertura"]+" após abertura. Horários da fonte, não momentos de entrada.")
+                elif not active:
+                    st.caption(str(row["Dados"]))
+                else:
+                    st.caption("Indicadores sem concordância suficiente para uma leitura direcional.")
+                if expiry is not None and active:
+                    remaining=max(0,int((expiry-now).total_seconds()))
+                    st.caption(f"Fim teórico da vela: {expiry.tz_convert(BRASIL).strftime('%H:%M:%S')} · {remaining//60:02d}:{remaining%60:02d} restantes na verificação.")
             zone=(expiry-pd.Timedelta(minutes=minutes),expiry,direction) if active and direction in ("CALL","PUT") else None
-            detail(d,selected,minutes,active,compact=compact,live_direction=direction,target_zone=zone)
-        with st.expander("Histórico de leituras observadas nesta sessão",expanded=not compact):
+            detail(d,selected,minutes,active,compact=compact,live_direction=direction,target_zone=zone,simple=True)
+        with st.expander("Tabela completa de leituras"):
+            st.dataframe(ranking,hide_index=True,width="stretch")
+        with st.expander("Histórico de leituras"):
             records=[{k:v for k,v in item.items() if k!="target"} for item in history.values() if item["Fonte"]==source]
             h,n=rate(records)
             a,b,c=st.columns(3)
@@ -457,9 +460,9 @@ if page=="Monitor de mercado":
     monitor()
 
 elif page=="Simulador de opções binárias":
-    hero("Terminal de demonstração","Pratique a leitura da próxima vela sem utilizar dinheiro real.")
+    hero("Treinar","Pratique a leitura da próxima vela sem utilizar dinheiro real.")
     st.markdown('<div class="demo-strip">● &nbsp; MODO DEMONSTRAÇÃO &nbsp; · &nbsp; SEM CORRETORA &nbsp; · &nbsp; PONTOS FICTÍCIOS</div>',unsafe_allow_html=True)
-    with st.expander("Configurar uma nova sessão",expanded="demo_replay" not in st.session_state):
+    with st.expander("Configurações do treino"):
         mode=st.radio("Dados do exercício",["Cenário sintético","Meu histórico CSV"],horizontal=True)
         co1,co2=st.columns(2)
         if mode=="Cenário sintético":
@@ -470,31 +473,34 @@ elif page=="Simulador de opções binárias":
             upload=st.file_uploader("Arquivo OHLC histórico (até 5 MB)",type=["csv"],key="demo_file")
         demo_minutes=INTERVALS[co2.selectbox("Temporalidade das velas",["1 minuto","5 minutos","15 minutos"],index=1,key="demo_period")]
         st.caption("Cenário sintético: índice normalizado, trajetória artificial, sem vínculo com a cotação da paridade escolhida. CSV: use velas fechadas consecutivas na temporalidade selecionada e dados de uso autorizado.")
-        if st.button("Iniciar nova demonstração" if "demo_replay" not in st.session_state else "Reiniciar demonstração (apagar histórico)",type="primary",key="demo_start"):
-            try:
-                if mode=="Cenário sintético":
-                    raw=synthetic_candles(demo_symbol,demo_minutes,secrets.randbits(32))
-                else:
-                    if upload is None or upload.size>5_000_000:
-                        raise ValueError("Carregue um CSV de até 5 MB.")
-                    raw=pd.read_csv(BytesIO(upload.getvalue()),sep=None,engine="python")
-                st.session_state.demo_replay=new_replay(raw)
-                st.session_state.demo_meta=(mode,demo_symbol or "Histórico",demo_minutes)
-                st.rerun()
-            except Exception:
-                st.error("Não foi possível iniciar. Verifique se o CSV tem mais de 50 velas OHLC positivas e válidas, ou selecione um cenário sintético.")
+        if "demo_replay" in st.session_state:
+            start_demo=st.button("Reiniciar treino (apaga histórico)",key="demo_start")
     if "demo_replay" not in st.session_state:
-        st.info("Selecione a origem das velas e clique em Iniciar nova demonstração. O cenário sintético não precisa de API nem de chave.")
+        start_demo=st.button("Iniciar treino",type="primary",key="demo_start",width="stretch")
+    if start_demo:
+        try:
+            if mode=="Cenário sintético":
+                raw=synthetic_candles(demo_symbol,demo_minutes,secrets.randbits(32))
+            else:
+                if upload is None or upload.size>5_000_000:
+                    raise ValueError("Carregue um CSV de até 5 MB.")
+                raw=pd.read_csv(BytesIO(upload.getvalue()),sep=None,engine="python")
+            st.session_state.demo_replay=new_replay(raw)
+            st.session_state.demo_meta=(mode,demo_symbol or "Histórico",demo_minutes)
+            st.rerun()
+        except Exception:
+            st.error("Não foi possível iniciar. Verifique se o CSV tem mais de 50 velas OHLC positivas e válidas, ou selecione um cenário sintético.")
+    if "demo_replay" not in st.session_state:
+        st.info("Comece com um cenário de velas fictícias. Nenhum dinheiro real será utilizado.")
         st.stop()
     replay=st.session_state.demo_replay
     mode,symbol,minutes=st.session_state.demo_meta
     d=visible(replay)
     h,n=rate(replay["trades"],"Resultado")
-    a,b,c,d0=st.columns(4)
+    a,b,c=st.columns(3)
     a.metric("Saldo fictício (pts)",f"{replay['balance']:,.2f}")
     b.metric("Escolhas concluídas",len(replay["trades"]))
     c.metric("Acertos das escolhas",f"{h}/{n}")
-    d0.metric("Variação fictícia",f"{replay['balance']+(replay['pending']['stake'] if replay['pending'] else 0)-INITIAL_BALANCE:+,.2f} pts")
     remaining=len(replay["data"])-replay["cursor"]
     st.progress(replay["cursor"]/len(replay["data"]),text=f"{remaining} velas ainda ocultas · avance uma vela por vez")
     left,right=st.columns([2.4,1],gap="medium")
@@ -513,10 +519,11 @@ elif page=="Simulador de opções binárias":
             else: st.warning("AGUARDAR")
             st.caption(f"Confluência: {score:+d}/4 · Não é probabilidade")
             st.divider()
-            st.markdown("**Escolha para a próxima vela**")
+            st.markdown("**Qual será a direção da próxima vela?**")
             if remaining:
                 st.info(f"Vela-alvo nº {replay['cursor']+1} · ainda oculta. Sua escolha fictícia é registrada antes de revelar a abertura e o fechamento.")
-            st.caption("O resultado compara a abertura e o fechamento da vela seguinte. Ganho fictício de 80% se acertar, perda do valor se errar e devolução se empatar.")
+            with st.expander("Como a pontuação funciona"):
+                st.caption("Compara abertura e fechamento da vela seguinte. Ganho fictício de 80% se acertar, perda dos pontos se errar e devolução se empatar.")
             pending=replay["pending"]
             if pending:
                 st.info(f"{pending['direction']} registrado · {pending['stake']} pontos reservados. Avance para revelar o resultado.")
@@ -613,4 +620,4 @@ A leitura soma quatro critérios com pesos iguais. Não é ChatGPT, não é um m
     st.warning("Opções binárias envolvem risco elevado de perda. Use este terminal apenas para estudo e testes em demonstração.")
     st.caption("Fonte de dados: Kraken ou Twelve Data, conforme seleção e direitos de acesso.")
 st.divider()
-st.caption("AI TRADER PRO · Ferramenta educacional independente. Não afiliado a Bullex, Kraken, Twelve Data ou OpenAI.")
+st.caption("V.E.R.A IA · Análise educacional e treino. Sem execução de operações reais.")
