@@ -20,58 +20,60 @@ from market import ProviderRateLimit, CATALOG, KRAKEN, INTERVALS, fetch_market, 
 st.set_page_config(page_title="V.E.R.A IA", page_icon="🔮", layout="wide", initial_sidebar_state="expanded")
 st.markdown("""
 <style>
-.block-container{max-width:1400px;padding-top:1.5rem;padding-bottom:2.5rem}
-[data-testid="stSidebar"]{border-right:1px solid #223149}
-[data-testid="stMetric"]{padding:16px 18px;background:#131e30;border:1px solid #253750;border-radius:14px}
-[data-testid="stMetricLabel"]{color:#97a9c2;font-size:.85rem}
-[data-testid="stMetricValue"]{font-size:1.55rem;letter-spacing:-.04em}
-[data-testid="stVerticalBlockBorderWrapper"]{border-radius:15px}
-.stButton button,.stDownloadButton button,.stFormSubmitButton button{border-radius:10px;font-weight:600}
-.brand{display:flex;align-items:center;gap:12px;margin-bottom:12px}
-.brand-icon{background:linear-gradient(145deg,#36e0bd,#1489a5);color:#08121d;border-radius:12px;width:42px;height:42px;display:grid;place-items:center;font-size:27px;font-weight:900;letter-spacing:-.08em}
-.brand-name{font-size:1.17rem;font-weight:800;letter-spacing:.045em;color:#e7eefb}
-.brand-name span{color:#31d9b5}
-.eyebrow{color:#8ea5bf;font-size:.72rem;text-transform:uppercase;letter-spacing:.12em;font-weight:700}
-.hero{background:radial-gradient(ellipse at 100% 0%,#174657 0%,transparent 70%),linear-gradient(125deg,#142338,#101827);border:1px solid #29455b;border-radius:18px;padding:18px 24px;margin-bottom:8px}
-.hero h1{font-size:clamp(1.6rem,2.5vw,2.2rem);line-height:1.1;margin:4px 0 8px;color:#f0f6ff;font-weight:760;letter-spacing:-.05em}
-.hero p{margin:0;color:#a8bdd4}
-.demo-strip{background:#0e2c2d;border:1px solid #1e655c;border-radius:12px;color:#7ce8cf;padding:11px 16px;font-size:.84rem;font-weight:700;letter-spacing:.045em;margin-bottom:16px}
-.replay-title{font-size:1.3rem;font-weight:740;color:#e9f1ff;letter-spacing:-.025em}
-[data-testid="stProgressBar"]{border-radius:12px}
-[data-testid="stTabs"] button{font-weight:600}
-@media(max-width:640px){.block-container{padding:1rem}.hero{padding:20px}.hero h1{font-size:1.75rem}}
-
-/* V.E.R.A IA | premium violet/crimson design system */
-:root{--vera-bg:#0c0914;--vera-panel:#171024;--vera-purple:#a855f7;--vera-red:#f43f5e;--vera-border:#3a244f}
-html,body,[data-testid="stAppViewContainer"],[data-testid="stMain"]{background:#0c0914;color:#f5edff}
-[data-testid="stHeader"]{background:#0c0914e8}
-[data-testid="stSidebar"]{background:#130d20;border-right:1px solid #38214e}
-.block-container{max-width:1740px;padding-top:1.1rem;padding-bottom:2rem}
-/* Keep the login brand below Streamlit’s fixed toolbar. */
-.block-container:has([data-testid="stForm"]){padding-top:4rem}
-[data-testid="stSidebar"] [data-testid="stRadio"] label{font-weight:650}
-[data-testid="stSidebar"] [data-testid="stExpander"]{border:1px solid #43265a;border-radius:10px}
-[data-testid="stMetric"]{background:linear-gradient(135deg,#20132f,#170e23);border:1px solid #45285c;border-radius:12px}
-[data-testid="stMetricLabel"],.eyebrow{color:#c4add9}
-[data-testid="stMetricValue"]{color:#fff;font-weight:750}
-[data-testid="stVerticalBlockBorderWrapper"]{border-radius:13px}
-.stButton button,.stDownloadButton button,.stFormSubmitButton button{border:1px solid #61367b;border-radius:10px;font-weight:700;background:#241334;color:#f9f0ff;transition:background .15s,border-color .15s}
-.stButton button:hover,.stDownloadButton button:hover{background:#39204e;border-color:#b06af7;color:#fff}
-.stButton button[kind="primary"],.stFormSubmitButton button[kind="primary"]{background:linear-gradient(115deg,#8b35d8,#d42f65);border-color:#c45cf0;color:#fff}
-.stButton button[kind="primary"]:hover{background:linear-gradient(115deg,#a044e9,#ed4273)}
-.brand{gap:11px;margin-bottom:10px}
-.brand-icon{background:linear-gradient(140deg,#7c3aed,#e11d48);color:#fff;border:1px solid #dc76fa;box-shadow:0 5px 20px #a42de43b;border-radius:13px;width:45px;height:45px;font-size:27px;letter-spacing:0}
-.brand-name{color:#fff;font-weight:850;letter-spacing:.02em}
-.brand-name span{color:#ec4899}
-.hero{background:radial-gradient(ellipse at 92% 0%,#5a1955 0%,transparent 62%),linear-gradient(120deg,#251337,#140e22);border:1px solid #6a3379;border-radius:15px;padding:16px 22px}
-.hero h1{color:#fff;font-weight:800}
-.hero p{color:#d5c2e2}
-.demo-strip{background:#271229;border-color:#74335c;color:#f9a8d4}
+/* V.E.R.A IA — midnight / violet / ruby */
+:root{--vera-bg:#0c0914;--vera-panel:#17111f;--vera-panel-2:#21152c;--vera-purple:#b66bff;--vera-red:#f43f5e;--vera-border:#3c2949;--vera-muted:#b3a5c2}
+html,body,[data-testid="stAppViewContainer"],[data-testid="stMain"]{background:var(--vera-bg);color:#f5effa}
+[data-testid="stHeader"]{background:#0c0914ee}
+.block-container{max-width:1740px;padding-top:3.7rem;padding-bottom:2rem}
+[data-testid="stSidebar"]{background:linear-gradient(175deg,#191021 0%,#100c17 44%,#100c17 100%);border-right:1px solid #31233d}
+[data-testid="stSidebar"] [data-testid="stSidebarContent"]{padding-top:.35rem}
+.brand{display:flex;align-items:center;gap:11px;margin:3px 0 10px}
+.brand-icon{background:linear-gradient(140deg,#803de2,#e52c58);color:#fff;border:1px solid #d970ef;box-shadow:0 5px 18px #9d35e436;border-radius:12px;width:42px;height:42px;display:grid;place-items:center;flex-shrink:0;font-size:25px;font-weight:900}
+.brand-name{font-size:1.17rem;font-weight:850;letter-spacing:.04em;color:#fff;white-space:nowrap}
+.brand-name span{color:#ff698a}
+.vera-nav-label{color:#a997b8;font-size:.73rem;letter-spacing:.08em;text-transform:uppercase;font-weight:700;padding:12px 0 2px}
+[data-testid="stSidebar"] [data-testid="stRadio"] [role="radiogroup"]{gap:4px}
+[data-testid="stSidebar"] [data-testid="stRadio"] label{padding:9px 10px;border:1px solid transparent;border-radius:8px;margin:0;min-height:38px;color:#d4c5df;transition:background .16s,border-color .16s}
+[data-testid="stSidebar"] [data-testid="stRadio"] label:hover{background:#251831;border-color:#3a2949}
+[data-testid="stSidebar"] [data-testid="stRadio"] label:has(input:checked){background:linear-gradient(100deg,#34204b,#291527);border-color:#653c82;box-shadow:inset 3px 0 #eb4c79;color:#fff}
+[data-testid="stSidebar"] [data-testid="stRadio"] label:focus-within{outline:2px solid #b66bff;outline-offset:1px}
+[data-testid="stSidebar"] [data-testid="stRadio"] label p{font-weight:640;font-size:.89rem}
+[data-testid="stSidebar"] [data-testid="stExpander"]{border:1px solid #3a2946;border-radius:9px;background:#18101f}
+[data-testid="stSidebar"] [data-testid="stExpander"] summary{font-weight:650}
+[data-testid="stMetric"]{padding:15px 17px;background:linear-gradient(135deg,#21172c,#17111f);border:1px solid #3a2a49;border-radius:12px;min-height:92px}
+[data-testid="stMetricLabel"]{color:#c5b6d2;font-size:.83rem}
+[data-testid="stMetricValue"]{color:#fff;font-size:clamp(1.2rem,2vw,1.65rem);font-weight:750;letter-spacing:-.04em}
+[data-testid="stVerticalBlockBorderWrapper"]{border-radius:12px}
+.stButton button,.stDownloadButton button,.stFormSubmitButton button{border:1px solid #694582;border-radius:9px;font-weight:700;background:#241733;color:#fbf3ff;transition:background .16s,border-color .16s;min-height:40px}
+.stButton button:hover,.stDownloadButton button:hover,.stFormSubmitButton button:hover{background:#382349;border-color:#bd80ff;color:#fff}
+.stButton button[kind="primary"],.stFormSubmitButton button[kind="primary"]{background:linear-gradient(110deg,#8038d2,#d43262);border-color:#bd65ef;color:#fff}
+.stButton button[kind="primary"]:hover,.stFormSubmitButton button[kind="primary"]:hover{background:linear-gradient(110deg,#9747e6,#e94173)}
+.stButton button:disabled{opacity:.62}
+.hero{background:radial-gradient(ellipse at 94% 0%,#55204d 0%,transparent 65%),linear-gradient(120deg,#241633,#15101e);border:1px solid #55336c;border-radius:14px;padding:20px 24px}
+.hero h1{font-size:clamp(1.5rem,2.5vw,2.1rem);font-weight:800;color:#fff;line-height:1.15;margin:0 0 8px;letter-spacing:-.035em}
+.hero p{margin:0;color:#d1bedf;line-height:1.45}
+.demo-strip{background:#271229;border:1px solid #74335c;border-radius:11px;color:#f9a8d4;padding:11px 16px;font-size:.83rem;font-weight:700;letter-spacing:.035em;margin-bottom:12px}
 [data-testid="stTabs"] button{color:#e8d5f6;font-weight:700}
-[data-testid="stTabs"] button[aria-selected="true"]{color:#f9a8d4;border-bottom-color:#ec4899}
+[data-testid="stTabs"] button[aria-selected="true"]{color:#ff88a6;border-bottom-color:#f43f5e}
 [data-testid="stDataFrame"],[data-testid="stTable"]{border-radius:10px;overflow:hidden}
 [data-testid="stAlert"]{border-radius:10px}
-@media(max-width:760px){.block-container{padding:1rem .7rem}.hero{padding:14px}.brand-name{font-size:1.05rem}}
+/* Original home area and practical navigation shortcuts. */
+.st-key-vera_dashboard{max-width:1250px;margin-inline:auto}
+.vera-home-banner{position:relative;isolation:isolate;overflow:hidden;background:linear-gradient(110deg,#21142f 0%,#1a1224 57%,#32142a 100%);border:1px solid #4e325c;border-radius:17px;display:flex;align-items:center;justify-content:space-between;gap:24px;padding:27px 30px;min-height:168px}
+.vera-home-banner::after{content:"";position:absolute;right:10%;top:-96px;width:220px;height:220px;border:1px solid #cc70f12b;border-radius:36px;transform:rotate(45deg);background:linear-gradient(135deg,#a34ff41f,#ee426b10);z-index:-1}
+.vera-home-banner h1{margin:0 0 9px;font-size:clamp(1.9rem,3vw,2.75rem);color:#fff;letter-spacing:-.045em;line-height:1.12;font-weight:820}
+.vera-home-banner p{max-width:540px;margin:0;color:#dacde3;line-height:1.5;font-size:.98rem}
+.vera-home-mark{display:grid;place-items:center;color:#fff;background:linear-gradient(140deg,#8540e0,#d92861);border:1px solid #cb70eb;box-shadow:0 15px 44px #a43be34a;width:82px;height:82px;border-radius:22px;font-size:44px;flex-shrink:0;margin-right:20px}
+.vera-home-section h2{font-size:1.27rem;font-weight:760;margin:8px 0 0;color:#fff}
+.vera-home-section p{color:#ac9abf;font-size:.88rem;margin:4px 0}
+[class*="st-key-vera_tile_"]{background:linear-gradient(150deg,#1c1427,#15101d);border-radius:13px;transition:background .16s}
+[class*="st-key-vera_tile_"]:hover{background:linear-gradient(150deg,#2a1b37,#1c1426)}
+.vera-tile{min-height:113px;padding:2px 2px 0}
+.vera-tile-icon{display:inline-grid;place-items:center;width:38px;height:38px;border-radius:9px;background:#34204b;color:#db9cff;border:1px solid #55336d;font-size:23px;font-weight:740;margin:0 0 11px}
+.vera-tile.ruby .vera-tile-icon{background:#3b182b;color:#ff8baa;border-color:#68334b}
+.vera-tile h3{font-size:1rem;font-weight:760;color:#fff;margin:0 0 5px;line-height:1.2}
+.vera-tile p{font-size:.83rem;color:#bcaec8;margin:0;line-height:1.45}
+@media(max-width:760px){.block-container{padding:3.7rem .85rem 1.2rem}.hero{padding:16px}.brand-name{font-size:1.05rem}.vera-home-banner{padding:21px 18px;gap:10px;min-height:140px}.vera-home-mark{width:58px;height:58px;border-radius:15px;font-size:29px;margin-right:0}.vera-home-banner h1{font-size:1.8rem}.vera-home-banner p{font-size:.86rem}.vera-tile{min-height:auto}}
 </style>
 """,unsafe_allow_html=True)
 
@@ -146,7 +148,7 @@ if not user:
                         create_client(URL,ANON).auth.sign_up({"email":email2.strip(),"password":p1})
                         st.success("Solicitação recebida. Confirme seu e-mail, se solicitado, e aguarde a aprovação.")
                     except Exception: st.error("Não foi possível concluir o cadastro.")
-        st.caption("Acesso sujeito à aprovação. Sem conexão com corretoras. • Versão 4.5")
+        st.caption("Acesso sujeito à aprovação. Sem conexão com corretoras. • Versão 4.6")
     st.stop()
 
 email=(getattr(user,"email","") or "").lower()
@@ -173,19 +175,50 @@ if access not in ("admin","approved"):
 if st.session_state.get("analysis_owner") != str(user.id):
     for k in ("demo_replay", "demo_meta", "monitor_history", "monitor_last_raw", "last_forex_catalog", "monitor_snapshot", "monitor_quote_v41", "stream_auth_v43"):
         st.session_state.pop(k, None)
+    st.session_state.pop("vera_monitor_preferences",None)
+    st.session_state.pop("vera_navigation",None)
     st.session_state.analysis_owner = str(user.id)
+def monitor_pref_key(key):
+    return (key in {"simple_market","monitor_period","monitor_auto_v41","monitor_sound","chart_overlays","catalog_show"}
+            or key.startswith(("selection_","detail_","monitor_source_","extra_symbol_")))
+
+def remember_monitor_settings():
+    stored=dict(st.session_state.get("vera_monitor_preferences",{}))
+    for key in list(st.session_state.keys()):
+        if isinstance(key,str) and monitor_pref_key(key):
+            value=st.session_state[key]
+            stored[key]=list(value) if isinstance(value,list) else value
+    st.session_state["vera_monitor_preferences"]=stored
+
+def monitor_pref(key, default):
+    return st.session_state.get("vera_monitor_preferences",{}).get(key,default)
+
+def navigation_pages(admin):
+    names=["Visão geral","Monitor de mercado","Simulador de opções binárias","Análise CSV","Metodologia"]
+    if admin: names.append("Administração")
+    return names
+
+def open_vera_page(destination):
+    if destination in navigation_pages(is_admin):
+        remember_monitor_settings()
+        st.session_state["vera_navigation"]=destination
+
+pages=navigation_pages(is_admin)
+if st.session_state.get("vera_navigation") not in pages:
+    st.session_state.pop("vera_navigation",None)
 with st.sidebar:
-    pages=["Monitor de mercado","Simulador de opções binárias","Análise CSV","Metodologia"]
-    if is_admin: pages.append("Administração")
-    page=st.radio("Navegação",pages,label_visibility="collapsed",format_func=lambda name: {
-        "Monitor de mercado":"📊 Mercado","Simulador de opções binárias":"🧪 Treinar",
-        "Análise CSV":"📂 Histórico","Metodologia":"❔ Ajuda","Administração":"👥 Usuários"
-    }[name])
+    st.markdown('<div class="vera-nav-label">Menu</div>',unsafe_allow_html=True)
+    page=st.radio("Navegação",pages,index=None if "vera_navigation" in st.session_state else 0,key="vera_navigation",label_visibility="collapsed",
+        format_func=lambda name: {
+            "Visão geral":"⌂  Visão geral","Monitor de mercado":"↗  Mercado ao vivo",
+            "Simulador de opções binárias":"◇  Simulador","Análise CSV":"▤  Histórico CSV",
+            "Metodologia":"?  Metodologia","Administração":"♙  Usuários"
+        }[name],on_change=remember_monitor_settings)
     st.divider()
     with st.expander("Minha conta"):
         st.write(email)
         st.button("Sair",on_click=logout,width="stretch")
-    st.caption("V.E.R.A IA · Versão 4.5")
+    st.caption("V.E.R.A IA · Versão 4.6")
 
 def chart(d, title, compact=False, target_zone=None, forming=None, minutes=None,
           terminal=False, overlays=True, closing_at=None, chart_key=None, forming_sampled=False):
@@ -770,8 +803,42 @@ def queue_chart_selection(pending_key, symbol):
     # owned by the full application from that fragment's callback.
     st.session_state[pending_key]=symbol
 
-if page=="Monitor de mercado":
-    st.markdown("### 📈 Mercado ao vivo")
+def dashboard_tiles(admin, market_allowed):
+    tiles=[
+        ("market","↗","Mercado ao vivo","Acompanhe velas, sinais técnicos e os ativos selecionados.","Abrir monitor" if market_allowed else "Cotações restritas","Monitor de mercado",market_allowed,"ruby"),
+        ("replay","◇","Simulador","Pratique a leitura de velas com pontos fictícios.","Iniciar treino","Simulador de opções binárias",True,"violet"),
+        ("csv","▤","Análise de histórico","Importe suas próprias velas em CSV e examine os indicadores.","Analisar CSV","Análise CSV",True,"violet"),
+        ("method","?","Metodologia","Conheça os critérios técnicos, a origem dos dados e os limites dos sinais.","Consultar método","Metodologia",True,"violet"),
+    ]
+    if admin:
+        tiles.append(("users","♙","Administração","Consulte os cadastros e gerencie as permissões de acesso.","Gerenciar usuários","Administração",True,"ruby"))
+    return tiles
+
+if page=="Visão geral":
+    with st.container(key="vera_dashboard"):
+        st.markdown("""<section class="vera-home-banner"><div><h1>Visão geral</h1><p>Abra o mercado ao vivo, acompanhe seus ativos ou pratique com o simulador da V.E.R.A IA.</p></div><div class="vera-home-mark" aria-hidden="true">◆</div></section>""",unsafe_allow_html=True)
+        previous_snapshot=st.session_state.get("monitor_snapshot") or {}
+        previous_signature=previous_snapshot.get("signature") or ()
+        previous_source=previous_signature[0] if len(previous_signature)>=3 else "—"
+        previous_assets=len(previous_signature[2]) if len(previous_signature)>=3 else 0
+        history_count=len(st.session_state.get("monitor_history",{}))
+        first,second,third=st.columns(3,gap="medium")
+        first.metric("Ativos na última seleção",previous_assets if previous_signature else "—")
+        second.metric("Leituras nesta sessão",history_count)
+        third.metric("Última fonte utilizada",previous_source)
+        st.markdown('<div class="vera-home-section"><h2>Acessos rápidos</h2></div>',unsafe_allow_html=True)
+        tiles=dashboard_tiles(is_admin,is_admin or SHARE_TWELVE or SHARE_KRAKEN)
+        for offset in range(0,len(tiles),3):
+            cols=st.columns(3,gap="medium")
+            for col,(slug,mark,title,description,button,target,enabled,style) in zip(cols,tiles[offset:offset+3]):
+                with col:
+                    with st.container(border=True,key="vera_tile_"+slug):
+                        st.markdown(f'<div class="vera-tile {style}"><span class="vera-tile-icon" aria-hidden="true">{mark}</span><h3>{title}</h3><p>{description}</p></div>',unsafe_allow_html=True)
+                        st.button(button,key="vera_go_"+slug,width="stretch",type="primary" if slug=="market" else "secondary",disabled=not enabled,on_click=open_vera_page,args=(target,))
+        if not (is_admin or SHARE_KRAKEN or SHARE_TWELVE):
+            st.caption("O simulador e o histórico continuam disponíveis; as permissões de cotações dependem do administrador.")
+elif page=="Monitor de mercado":
+    st.markdown("### Mercado ao vivo")
     allowed_sources=[]
     if is_admin or SHARE_KRAKEN: allowed_sources.append("Kraken")
     if is_admin or SHARE_TWELVE: allowed_sources.extend(["Twelve Data","biquote"])
@@ -785,24 +852,32 @@ if page=="Monitor de mercado":
     markets=[name for name in CATALOG if compatible_sources(name)]
     # All controls share the sidebar. Expanders keep the chart area clear.
     with st.sidebar.expander("🌐 Mercado e período",expanded=False):
-        category=st.selectbox("Mercado",markets,index=markets.index("Criptomoedas") if "Criptomoedas" in markets else 0,key="simple_market")
-        period=st.selectbox("Tempo da vela",list(INTERVALS),index=1,key="monitor_period")
+        market_default=monitor_pref("simple_market","Criptomoedas")
+        if market_default not in markets: market_default=markets[0]
+        if st.session_state.get("simple_market") not in markets: st.session_state.pop("simple_market",None)
+        category=st.selectbox("Mercado",markets,index=None if "simple_market" in st.session_state else markets.index(market_default),key="simple_market")
+        period_options=list(INTERVALS)
+        period_default=monitor_pref("monitor_period","5 minutos")
+        if period_default not in period_options: period_default=period_options[1]
+        if st.session_state.get("monitor_period") not in period_options: st.session_state.pop("monitor_period",None)
+        period=st.selectbox("Tempo da vela",period_options,index=None if "monitor_period" in st.session_state else period_options.index(period_default),key="monitor_period")
     minutes=INTERVALS[period]
     assets_slot=st.sidebar.expander("📌 Ativos e gráfico",expanded=True)
     with st.sidebar.expander("⚙️ Configurações e áudio",expanded=False):
-        auto=st.toggle("Atualizar automaticamente",value=True,key="monitor_auto_v41",help="Consulta enquanto a página estiver aberta.")
+        auto=st.toggle("Atualizar automaticamente",value=bool(monitor_pref("monitor_auto_v41",True)),key="monitor_auto_v41",help="Consulta enquanto a página estiver aberta.")
         compact=False
         choices=compatible_sources(category)
         source_key="monitor_source_"+category
         if st.session_state.get(source_key) not in choices:
-            previous=st.session_state.get("monitor_source") if category=="Criptomoedas" else None
+            previous=monitor_pref(source_key,st.session_state.get("monitor_source") if category=="Criptomoedas" else None)
             st.session_state[source_key]=previous if previous in choices else choices[0]
         source=st.selectbox("Fonte de cotações",choices,index=None,key=source_key,disabled=len(choices)==1)
-        audio=st.checkbox("🔊 Alertas sonoros automáticos (CALL e PUT)",value=True,key="monitor_sound")
+        audio=st.checkbox("🔊 Alertas sonoros automáticos (CALL e PUT)",value=bool(monitor_pref("monitor_sound",True)),key="monitor_sound")
         st.caption("O navegador pode exigir um clique na página para reproduzir o som.")
         extra=""
         if source in ("Twelve Data","biquote"):
-            extra=st.text_input("Adicionar símbolo não listado (opcional)",placeholder="Ex.: GBP/CHF" if source=="biquote" else "Ex.: GBP/CHF ou IBM",key="extra_symbol_"+source+"_"+category).strip().upper()
+            extra_key="extra_symbol_"+source+"_"+category
+            extra=st.text_input("Adicionar símbolo não listado (opcional)",value=str(monitor_pref(extra_key,"")),placeholder="Ex.: GBP/CHF" if source=="biquote" else "Ex.: GBP/CHF ou IBM",key=extra_key).strip().upper()
         if source=="Twelve Data":
             st.caption("Limite de consultas compartilhado: até 6/min e 720/24 h. A cobertura e o atraso dependem do plano.")
         elif source=="biquote":
@@ -812,7 +887,7 @@ if page=="Monitor de mercado":
         st.markdown("**Usar ao lado da corretora**")
         st.caption("Abra cada página em uma janela própria. No Windows, use Win + ← e Win + → para dividir a tela. Recolha o menu lateral se precisar. O app não acessa contas nem executa ordens.")
         if source=="Twelve Data" and category=="Forex":
-            show_catalog=st.checkbox("Ver lista completa de paridades",key="catalog_show")
+            show_catalog=st.checkbox("Ver lista completa de paridades",value=bool(monitor_pref("catalog_show",False)),key="catalog_show")
         else:
             show_catalog=False
         catalog_slot=st.container()
@@ -845,16 +920,19 @@ if page=="Monitor de mercado":
     selection_key="selection_"+source+"_"+category
     chart_selection_key="detail_"+source+"_"+category
     chart_pending_key="pending_"+chart_selection_key
+    defaults=[symbol for symbol in monitor_pref(selection_key,defaults) if symbol in opts][:MAX_WATCHLIST]
     with assets_slot:
         if selection_key in st.session_state:
             valid=[symbol for symbol in st.session_state[selection_key] if symbol in opts][:MAX_WATCHLIST]
             if valid!=st.session_state[selection_key]: st.session_state[selection_key]=valid
         symbols=st.multiselect("Ativos a acompanhar",opts,default=defaults if selection_key not in st.session_state else None,max_selections=MAX_WATCHLIST,key=selection_key,placeholder="Digite o nome ou símbolo")
         st.caption(f"{len(symbols)} de até {min(MAX_WATCHLIST,len(opts))} ativos selecionados.")
+        if chart_selection_key not in st.session_state and monitor_pref(chart_selection_key,None) in symbols:
+            st.session_state[chart_selection_key]=monitor_pref(chart_selection_key,None)
         apply_chart_selection(st.session_state,chart_selection_key,chart_pending_key,symbols)
         if symbols:
             st.selectbox("Ativo exibido no gráfico",symbols,index=None,key=chart_selection_key,disabled=len(symbols)==1)
-        overlays=st.toggle("Indicadores no gráfico",value=False,key="chart_overlays",help="Exibe médias e bandas calculadas com velas fechadas.")
+        overlays=st.toggle("Indicadores no gráfico",value=bool(monitor_pref("chart_overlays",False)),key="chart_overlays",help="Exibe médias e bandas calculadas com velas fechadas.")
     if not symbols:
         st.info("Escolha pelo menos um ativo no menu lateral para analisar.")
         st.stop()
@@ -1243,6 +1321,7 @@ tick();setInterval(tick,250);
                 st.download_button("Exportar histórico de leituras",history_frame.to_csv(index=False).encode("utf-8"),"leituras_monitor.csv","text/csv",key="monitor_export")
             else: st.info("Nenhuma leitura direcional registrada ainda. Aguarde novas velas e mantenha a página aberta.")
     monitor()
+    remember_monitor_settings()
 
 elif page=="Simulador de opções binárias":
     hero("Treinar","Pratique a leitura da próxima vela sem utilizar dinheiro real.")
