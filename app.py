@@ -159,7 +159,7 @@ if not user:
                         create_client(URL,ANON).auth.sign_up({"email":email2.strip(),"password":p1})
                         st.success("Solicitação recebida. Confirme seu e-mail, se solicitado, e aguarde a aprovação.")
                     except Exception: st.error("Não foi possível concluir o cadastro.")
-        st.caption("Acesso sujeito à aprovação. Sem conexão com corretoras. • Versão 5.4")
+        st.caption("Acesso sujeito à aprovação. Sem conexão com corretoras. • Versão 5.5")
     st.stop()
 
 email=(getattr(user,"email","") or "").lower()
@@ -309,7 +309,7 @@ with st.sidebar:
             st.warning("Há alterações não salvas. Tente sincronizar antes de sair.")
             st.button("Sair sem salvar",on_click=logout,args=(True,),width="stretch")
         st.button("Sair",on_click=logout,width="stretch")
-    st.caption("V.E.R.A IA · Versão 5.4")
+    st.caption("V.E.R.A IA · Versão 5.5")
 remember_monitor_settings()
 
 def chart(d, title, compact=False, target_zone=None, forming=None, minutes=None,
@@ -552,7 +552,7 @@ def detail(d,symbol, minutes, active=True, historic=False, compact=False, live_d
         else:
             draw_analysis_chart()
         if simple:
-            st.caption("Sinais somente a favor da tendência EMA 21/50 e com padrão de candle fechado. Rompimentos próximos de LTA/LTB são bloqueados. Cruzamento isolado exige 4/7; rompimento + cruzamento: FORTE. Uma vela de intervalo por ativo, fonte e período. ✓ WIN / ✕ LOSS: resultado técnico da vela fechada dos avisos de abertura. Setas cinza: leituras tardias, sem aviso de entrada.")
+            st.caption("Sinais somente a favor da tendência EMA 21/50 e com padrão de candle fechado. Rompimentos próximos de LTA/LTB são bloqueados. Cruzamento isolado exige 4/7; rompimento + cruzamento: FORTE. Após cada sinal, espera uma vela fechada sem condição de entrada e uma nova confirmação, por ativo, fonte e período. ✓ WIN / ✕ LOSS: resultado técnico da vela fechada dos avisos de abertura. Setas cinza: leituras tardias, sem aviso de entrada.")
             st.caption("Transmissão não mede o atraso da corretora. Indicadores usam velas fechadas da consulta; não há garantia de entrada ou execução. Opções binárias têm alto risco.")
         if target_zone is not None: st.caption("Área colorida: intervalo da vela-alvo. A vela em formação, quando disponível, usa dados recebidos da fonte.")
         with st.expander("Indicadores e detalhes técnicos"):
@@ -1034,15 +1034,16 @@ elif page=="Monitor de mercado":
                 closed=raw["closed"]  # immutable request-time closed set
                 d,calculation_error=snapshot["calculations"][symbol]
                 if calculation_error: raise ValueError(calculation_error)
-                technical_label,score,technical_votes,confirmation=assessment(d,minutes,with_confirmation=True)
+                technical_label,score,technical_votes,confirmation,neutral_closed=assessment(d,minutes,with_confirmation=True,with_neutral=True)
                 last_start=d.datetime.iloc[-1]
                 reading_now=pd.Timestamp.now(tz="UTC")
                 direction,expiry=alert_direction(score,last_start,minutes,reading_now,queued=bool(queued),qualified=technical_label!="AGUARDAR")
                 active=expiry is not None
                 target=last_start+pd.Timedelta(minutes=minutes)
                 stamp=target.tz_convert(BRASIL)
-                created=monitor_observe(history,source,symbol,minutes,closed,score if direction!="AGUARDAR" else 0,reading_now,changed=changed,qualified=direction!="AGUARDAR")
+                created=monitor_observe(history,source,symbol,minutes,closed,score if direction!="AGUARDAR" else 0,reading_now,changed=changed,qualified=direction!="AGUARDAR",neutral_closed=neutral_closed)
                 record=history.get((source,symbol,minutes,target))
+                waiting_rearm=direction!="AGUARDAR" and record is None
                 if created and record is not None:
                     record["Gatilho"]=trigger_description(technical_votes,direction)
                     record["Confluências possíveis"]=TOTAL_CONFLUENCES
@@ -1080,6 +1081,7 @@ elif page=="Monitor de mercado":
                         opening_signals[symbol]=record["Aviso de abertura UTC"]
                 state="Dados recentes da fonte" if active else "Vela desatualizada / aguarde nova consulta"
                 if queued: state="Aguardando atualização do fornecedor"
+                elif waiting_rearm: state="Aguardando novas confluências"
                 rows.append({"Ativo":symbol,"Ordem técnica":abs(score) if active else -1,"Dados":state,"Leitura":LABELS[direction],"Leitura registrada (Brasília)":timing["recorded"] if timing else "—","Abertura da vela alvo (Brasília)":timing["opening"] if timing else "—","Fim da vela alvo (Brasília)":timing["closing"] if timing else "—","Atraso após abertura":timing["delay"] if timing else "—","Última vela (Brasília)":stamp.strftime("%d/%m %H:%M"),"Confluência":f"{score:+d}/{TOTAL_CONFLUENCES}" if active else "—"})
                 details[symbol]=(d,active,direction,expiry)
             except ValueError as e:
@@ -1155,7 +1157,7 @@ elif page=="Monitor de mercado":
                                 st.caption(("CONFLUÊNCIA FORTE · " if signal.get("Força")=="Forte" else "")+signal["Gatilho"]+f" · {abs(signal['Confluência'])}/{signal['Confluências possíveis']}")
                             if signal.get("Padrão de candle"):
                                 st.caption("Tendência "+signal["Tendência"].lower()+" · "+signal["Padrão de candle"])
-                    elif not active:
+                    elif not active or row["Dados"]=="Aguardando novas confluências":
                         st.caption(str(row["Dados"]))
                     if auto and expiry is not None and active:
                         remaining=max(0,int((expiry-now).total_seconds()))
@@ -1452,6 +1454,8 @@ else:
 **Toque e rejeição:** a vela toca a zona de suporte/resistência (20% da amplitude mediana das 20 velas anteriores), fecha de volta dentro da faixa na direção contrária ao toque e tem pavio de rejeição de pelo menos 40% da própria amplitude. Toque simultâneo nas duas regiões é descartado.
 
 **Tendência obrigatória:** EMA 21 acima/abaixo da EMA 50 na vela anterior, EMA 50 subindo/descendo em três velas fechadas anteriores consecutivas e fechamento do candle atual do mesmo lado da EMA 50. São necessárias pelo menos 54 velas fechadas para o filtro. Uma tendência indefinida bloqueia todos os sinais.
+
+**Rearme obrigatório:** depois de qualquer leitura direcional, o próximo sinal só é liberado quando pelo menos uma vela fechada perder a condição completa de entrada e uma vela posterior voltar a confirmá-la. A direção oposta, espera pela fonte, WIN ou LOSS por si só não liberam novo sinal. O controle é separado por fonte, ativo e período.
 
 **Padrão de candle obrigatório:** engolfo direcional, martelo/estrela cadente com pavio de rejeição, estrela da manhã/noite com três candles completos ou vela de impulso com corpo de pelo menos 70% da amplitude e fechamento perto do extremo. Apenas padrões concluídos na última vela fechada, na direção da tendência, qualificam.
 
