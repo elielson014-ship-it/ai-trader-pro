@@ -1,4 +1,4 @@
-# AI TRADER PRO · Terminal v3.4
+# AI TRADER PRO · Terminal v3.5
 
 Painel educacional de análise técnica com login privado, aprovação administrativa, monitor multiativo e arquivos CSV. Não é um modelo preditivo treinado nem executa operações.
 
@@ -48,3 +48,6 @@ O monitor destaca COMPRA (CALL) como leitura técnica de alta, VENDA (PUT) como 
 
 ## Identificação da vela-alvo v3.4
 Os alertas direcionais exibem abertura e fechamento teóricos da vela-alvo, data/hora de registro em Brasília e diferença em segundos entre a abertura e o registro pelo relógio do app. Esses horários identificam a vela avaliada, não um instante recomendado de compra ou venda. O gráfico destaca o intervalo da vela-alvo sem desenhar uma vela não fechada; alertas que expiraram durante a varredura são retirados antes de exibir. O simulador indica o número da próxima vela ainda oculta. As consultas e o intervalo visual de 15 segundos permanecem sujeitos aos limites da fonte e não garantem sincronia com outras plataformas.
+
+## Revisão v3.5
+Foram adicionados testes de interface Streamlit com autenticação e fontes simuladas (sem dados de contas externas). Eles percorrem login inválido/cadastro, sessões aprovadas/pendentes/bloqueadas, permissões de dados, aprovação/bloqueio administrativo, monitor, gráfico e área-alvo, modo compacto, 20 ativos e fila, dados antigos, simulador e CSVs válidos/inválidos. Respostas malformadas de provedores passaram a gerar mensagens de indisponibilidade. Históricos com horários inválidos ou nomes de coluna duplicados são rejeitados; o cálculo histórico com horários exclui lacunas entre velas da temporalidade escolhida. Importações limitadas a 5 MB; no simulador, até as 5.000 velas válidas mais recentes. Controles atualizados para a API de largura do Streamlit. Framework fixado na versão testada 1.68.0. Execute `python -m unittest discover -v` após instalar `requirements.txt`. Os testes não verificam contas e chaves reais de produção, nem desempenho financeiro.
