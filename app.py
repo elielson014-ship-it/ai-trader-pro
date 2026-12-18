@@ -538,7 +538,7 @@ if page=="Monitor de mercado":
         st.info("Escolha pelo menos um ativo para analisar.")
         st.stop()
     streaming_allowed=auto and (source=="Kraken" or any(s in TWELVE_TRIAL for s in symbols))
-    @st.fragment(run_every=(300 if source=="Kraken" and streaming_allowed else 30 if source=="Kraken" else 8 if streaming_allowed else 30))
+    @st.fragment(run_every=(300 if source=="Kraken" and streaming_allowed else 30 if source=="Kraken" else 2 if source=="Twelve Data" and streaming_allowed and len(symbols)==1 and symbols[0]=="EUR/USD" else 8 if streaming_allowed else 30))
     def monitor():
         # Keep the prior bounded permission recheck interval even with faster chart repaint.
         auth_key=(str(user.id),source)
@@ -762,7 +762,9 @@ tick();setInterval(tick,250);
                         live_bar=None
                 else:
                     live_bar=None
-            if minutes==1 and auto and live_bar is None:
+            if source=="Twelve Data" and selected=="EUR/USD" and auto and live_bar is None:
+                st.warning("EUR/USD sem preço recente em transmissão: "+str(live_state)+". O gráfico permanece parado até receber uma cotação real. Confira se o plano e a chave Twelve Data permitem WebSocket.")
+            elif minutes==1 and auto and live_bar is None:
                 st.caption("M1: aguardando transmissão de preço recente. O gráfico não inventa velas quando a fonte não envia atualizações.")
             with price_slot:
                 if partial is not None:
