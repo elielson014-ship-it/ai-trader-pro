@@ -158,7 +158,7 @@ if not user:
                         create_client(URL,ANON).auth.sign_up({"email":email2.strip(),"password":p1})
                         st.success("Solicitação recebida. Confirme seu e-mail, se solicitado, e aguarde a aprovação.")
                     except Exception: st.error("Não foi possível concluir o cadastro.")
-        st.caption("Acesso sujeito à aprovação. Sem conexão com corretoras. • Versão 5.0")
+        st.caption("Acesso sujeito à aprovação. Sem conexão com corretoras. • Versão 5.1")
     st.stop()
 
 email=(getattr(user,"email","") or "").lower()
@@ -308,7 +308,7 @@ with st.sidebar:
             st.warning("Há alterações não salvas. Tente sincronizar antes de sair.")
             st.button("Sair sem salvar",on_click=logout,args=(True,),width="stretch")
         st.button("Sair",on_click=logout,width="stretch")
-    st.caption("V.E.R.A IA · Versão 5.0")
+    st.caption("V.E.R.A IA · Versão 5.1")
 remember_monitor_settings()
 
 def chart(d, title, compact=False, target_zone=None, forming=None, minutes=None,
@@ -331,7 +331,7 @@ def chart(d, title, compact=False, target_zone=None, forming=None, minutes=None,
     elif magnitude>=1000: digits=2
     if spread>0: digits=max(digits,min(8,max(0,2-math.floor(math.log10(spread)))))
     price_text=f"{latest:.{digits}f}"
-    up,down="#26c998","#f05268"
+    up,down="#22c55e","#ef4444"
     bg="#0b1422"
     f=go.Figure()
     def candles(frame, timestamps, name, provisional=False):
@@ -341,10 +341,10 @@ def chart(d, title, compact=False, target_zone=None, forming=None, minutes=None,
             texts.append(f"<b>{name}</b><br>{dt}<br>Abertura: {row.open:.{digits}f}<br>Máxima: {row.high:.{digits}f}<br>Mínima: {row.low:.{digits}f}<br>{'Último preço' if provisional else 'Fechamento'}: {row.close:.{digits}f}")
         f.add_trace(go.Candlestick(x=timestamps,open=frame.open,high=frame.high,low=frame.low,close=frame.close,
             name=name,text=texts,hoverinfo="text",
-            increasing_line_color="#78ebc7" if provisional else up,
-            decreasing_line_color="#ffabb7" if provisional else down,
-            increasing_fillcolor="rgba(38,201,152,.55)" if provisional else up,
-            decreasing_fillcolor="rgba(240,82,104,.55)" if provisional else down,
+            increasing_line_color="#86efac" if provisional else up,
+            decreasing_line_color="#fca5a5" if provisional else down,
+            increasing_fillcolor="rgba(34,197,94,.65)" if provisional else up,
+            decreasing_fillcolor="rgba(239,68,68,.65)" if provisional else down,
             line_width=1.5 if provisional else 1))
     candles(d,x,"Velas fechadas")
     if live:
@@ -544,7 +544,7 @@ if(window.LightweightCharts){
  timeScale:{borderColor:'#253449',timeVisible:true,secondsVisible:false,rightOffset:5},
  crosshair:{mode:LightweightCharts.CrosshairMode.Normal},
  handleScroll:{mouseWheel:true,pressedMouseMove:true},handleScale:{mouseWheel:true,pinch:true}});
- const candles=chart.addCandlestickSeries({upColor:'#b16cff',downColor:'#f43f5e',borderUpColor:'#b16cff',borderDownColor:'#f43f5e',wickUpColor:'#b16cff',wickDownColor:'#f43f5e',priceLineVisible:true});
+ const candles=chart.addCandlestickSeries({upColor:'#22c55e',downColor:'#ef4444',borderUpColor:'#22c55e',borderDownColor:'#ef4444',wickUpColor:'#22c55e',wickDownColor:'#ef4444',priceLineVisible:true});
  candles.setData(data);
  for(const indicator of __INDICATORS__){
    const series=chart.addLineSeries({color:indicator.color,lineWidth:1,priceLineVisible:false,lastValueVisible:false,
