@@ -281,10 +281,11 @@ def indicators(df):
 BREAKOUT_LOOKBACK = 20
 TRIGGER_BREAKOUT = "Rompimento de suporte/resistência"
 TRIGGER_CROSS = "Cruzamento EMA 9 × EMA 21"
+TRIGGER_REJECTION = "Toque e rejeição de suporte/resistência"
 
 
 def confluence_votes(d):
-    """Six signed checks, evaluated only on each closed candle and prior data."""
+    """Seven signed checks, evaluated only on each closed candle and prior data."""
     def vote(up, down):
         return np.select([up, down], [1, -1], default=0)
 
@@ -296,9 +297,21 @@ def confluence_votes(d):
     body=c-d.open
     span=d.high-d.low
     strong=(span>0)&(body.abs()>=span*0.5)
+    # A zone is 20% of the median range of the preceding 20 closed bars.
+    # The rejection candle must touch the zone, close back inside the range,
+    # and leave a directional wick of at least 40% of its own amplitude.
+    zone=span.shift(1).rolling(BREAKOUT_LOOKBACK,min_periods=BREAKOUT_LOOKBACK).median()*0.20
+    touch_support=d.low<=support+zone
+    touch_resistance=d.high>=resistance-zone
+    lower_wick=d[["open","close"]].min(axis=1)-d.low
+    upper_wick=d.high-d[["open","close"]].max(axis=1)
+    inside=(c>support)&(c<resistance)&(span>0)&(resistance-support>2*zone)
+    bounce=inside&touch_support&~touch_resistance&(c>support+zone)&(body>0)&(lower_wick>=0.4*span)
+    reject=inside&touch_resistance&~touch_support&(c<resistance-zone)&(body<0)&(upper_wick>=0.4*span)
     return pd.DataFrame({
         TRIGGER_BREAKOUT:vote(c>resistance,c<support),
         TRIGGER_CROSS:vote((spread.shift(1)<=0)&(spread>0),(spread.shift(1)>=0)&(spread<0)),
+        TRIGGER_REJECTION:vote(bounce,reject),
         "Preço acima/abaixo das duas EMAs":vote((c>d["EMA 9"])&(c>d["EMA 21"]),(c<d["EMA 9"])&(c<d["EMA 21"])),
         "Corpo da vela (≥ 50% da amplitude)":vote(strong&(body>0),strong&(body<0)),
         "RSI 14 × 50":vote(d["RSI 14"]>50,d["RSI 14"]<50),
@@ -315,7 +328,7 @@ def confluence_scores(votes):
     assert votes.shape[1] == TOTAL_CONFLUENCES
     up=votes.eq(1).sum(axis=1)
     down=votes.eq(-1).sum(axis=1)
-    triggers=votes[[TRIGGER_BREAKOUT,TRIGGER_CROSS]]
+    triggers=votes[[TRIGGER_BREAKOUT,TRIGGER_CROSS,TRIGGER_REJECTION]]
     bull=triggers.eq(1).any(axis=1)
     bear=triggers.eq(-1).any(axis=1)
     # If neither trigger fired, show the stronger background count for context,
@@ -323,7 +336,12 @@ def confluence_scores(votes):
     scores=pd.Series(np.select(
         [bull&bear,bull,bear,up>down,down>up],
         [0,up,-down,up,-down],default=0),index=votes.index)
-    ready=(bull&~bear&(up>=MIN_CONFLUENCE))|(bear&~bull&(down>=MIN_CONFLUENCE))
+    levels=votes[[TRIGGER_BREAKOUT,TRIGGER_REJECTION]]
+    level_up=levels.eq(1).any(axis=1)
+    level_down=levels.eq(-1).any(axis=1)
+    # Confirmed breakout or rejection is sufficient. A crossover by itself
+    # still needs four aligned checks; opposing triggers are blocked.
+    ready=(bull&~bear&(level_up|(up>=MIN_CONFLUENCE)))|(bear&~bull&(level_down|(down>=MIN_CONFLUENCE)))
     return scores,ready
 
 
@@ -334,9 +352,16 @@ def trigger_description(votes, direction):
     names=[]
     if votes.get(TRIGGER_BREAKOUT)==sign:
         names.append("Rompimento de resistência" if sign>0 else "Rompimento de suporte")
+    if votes.get(TRIGGER_REJECTION)==sign:
+        names.append("Toque e rejeição do suporte" if sign>0 else "Toque e rejeição da resistência")
     if votes.get(TRIGGER_CROSS)==sign:
         names.append("Cruzamento de alta EMA 9/21" if sign>0 else "Cruzamento de baixa EMA 9/21")
     return " + ".join(names)
+
+
+def strong_confluence(votes,direction):
+    sign=1 if direction=="CALL" else -1 if direction=="PUT" else 0
+    return sign!=0 and votes.get(TRIGGER_BREAKOUT)==sign and votes.get(TRIGGER_CROSS)==sign
 
 
 def assessment(d):
