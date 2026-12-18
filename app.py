@@ -614,7 +614,7 @@ if page=="Monitor de mercado":
                         components.html(f"""<div id="vera-clock" style="font:13px system-ui;color:#a8bdd4">Fecha {close_label} · calculando...</div>
 <script>
 const end={expiry_ms};
-const label={JSON.stringify(close_label)};
+const label={close_label!r};
 function tick(){{
   const seconds=Math.max(0,Math.ceil((end-Date.now())/1000));
   const mm=String(Math.floor(seconds/60)).padStart(2,'0');
