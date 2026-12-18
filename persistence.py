@@ -16,7 +16,7 @@ PREF_KEYS = {"simple_market","monitor_period","monitor_auto_v41","monitor_sound"
              "chart_overlays","catalog_show","vera_portable_enabled","vera_navigation"}
 PREF_PREFIXES = ("selection_","detail_","monitor_source_","extra_symbol_")
 TIME_FIELDS = ("target","Registro UTC","Vela avaliada UTC","Leitura observada UTC","Aviso de abertura UTC")
-TEXT_FIELDS = ("Fonte","Ativo","Leitura","Direção observada","Avaliação","Gatilho","Regra","Força")
+TEXT_FIELDS = ("Fonte","Ativo","Leitura","Direção observada","Avaliação","Gatilho","Regra","Força","Tendência","Padrão de candle")
 NUMBER_FIELDS = ("Minutos","Confluência","Confluências possíveis")
 RESULTS = {"Pendente","Sem vela correspondente","Acerto","Erro","Empate"}
 SOURCES = {"Kraken","Twelve Data","biquote"}
@@ -98,7 +98,7 @@ def merge_history(saved, incoming):
             if new["Avaliação"] in ("Acerto","Erro","Empate") or (previous["Avaliação"]=="Pendente" and new["Avaliação"]=="Sem vela correspondente"):
                 result["Avaliação"]=new["Avaliação"]
                 result["Direção observada"]=new.get("Direção observada","—")
-        for field in ("Gatilho","Confluências possíveis","Regra","Força"):
+        for field in ("Gatilho","Confluências possíveis","Regra","Força","Tendência","Padrão de candle"):
             if field in new and field not in result: result[field]=new[field]
         merged[key]=result
     return merged
