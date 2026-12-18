@@ -13,6 +13,7 @@ import pandas as pd
 import streamlit as st
 from streamlit.testing.v1 import AppTest
 import market
+import streaming
 
 ROOT=Path(__file__).parent
 ADMIN='admin@example.invalid'
@@ -80,6 +81,9 @@ class AppIntegrationTest(unittest.TestCase):
         self.market_mock=patch('market.fetch_market',side_effect=candles)
         self.catalog_mock=patch('market.fetch_forex_catalog',return_value=[{'symbol':p,'base':'','quote':'','group':'Major'} for p in market.CATALOG['Forex']])
         self.quote_mock=patch('market.fetch_twelve_quote',return_value=None)
+        self.stream_mock=patch('streaming.LiveFeed')
+        self.stream_cls=self.stream_mock.start(); self.addCleanup(self.stream_mock.stop)
+        self.stream_cls.return_value.read.return_value=(None,'conectando')
         for m in (self.auth_mock,self.market_mock,self.catalog_mock,self.quote_mock):
             m.start(); self.addCleanup(m.stop)
         self.fetch=market.fetch_market
@@ -218,6 +222,32 @@ class AppIntegrationTest(unittest.TestCase):
         spec=json.loads(a.get('plotly_chart')[0].proto.spec)
         self.assertTrue(any(t.get('name')=='EMA 9' for t in spec['data']))
         self.assertEqual(a.session_state.monitor_snapshot['fetched'][0][1]['closed'].close.iloc[-1],198)
+    def test_stream_updates_current_candle_without_altering_closed_analysis(self):
+        def get_bar(symbol,minutes):
+            now=pd.Timestamp.now(tz="UTC")
+            start=now.floor(f"{minutes}min")
+            return streaming.LiveBar(symbol,minutes,start,200,254,199,251,now,None),"ativo"
+        self.stream_cls.return_value.read.side_effect=get_bar
+        a=self.login(self.app());self.clean(a)
+        self.assertTrue(any("Transmissão ativa" in c.value for c in a.caption))
+        self.assertTrue(any(m.label.startswith("Último preço") and m.value=="251" for m in a.metric))
+        self.assertEqual(a.session_state.monitor_snapshot["fetched"][0][1]["closed"].close.iloc[-1],198)
+        count=self.fetch.call_count
+        a.run();self.clean(a)
+        self.assertEqual(self.fetch.call_count,count)
+        a.toggle(key="monitor_auto_v41").set_value(False).run();self.clean(a)
+        self.assertFalse(any("Transmissão ativa" in c.value for c in a.caption))
+    def test_twelve_stream_uses_observed_ticks_only(self):
+        def get_bar(symbol,minutes):
+            if symbol!="EUR/USD": return None,"indisponível"
+            now=pd.Timestamp.now(tz="UTC")
+            return streaming.LiveBar(symbol,minutes,now.floor(f"{minutes}min"),200,255,199,252,now,now,True),"ativo"
+        self.stream_cls.return_value.read.side_effect=get_bar
+        a=self.login(self.app())
+        a.selectbox(key="simple_market").set_value("Forex").run();self.clean(a)
+        spec=json.loads(a.get("plotly_chart")[0].proto.spec)
+        self.assertTrue(any(t.get("name")=="Vela parcial dos preços recebidos" for t in spec["data"]))
+        self.assertEqual(a.session_state.monitor_snapshot["fetched"][0][1]["closed"].close.iloc[-1],198)
     def test_stale_market(self):
         def stale(symbol,minutes,*args):
             df=candles(symbol,minutes);df['datetime']-=pd.Timedelta(hours=2);return df
