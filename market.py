@@ -284,6 +284,7 @@ BREAKOUT_LOOKBACK = 20
 TRIGGER_BREAKOUT = "Rompimento de suporte/resistência"
 TRIGGER_CROSS = "Cruzamento EMA 9 × EMA 21"
 TRIGGER_REJECTION = "Toque e rejeição de suporte/resistência"
+TRIGGER_PULLBACK = "Pullback após rompimento confirmado"
 
 
 TREND_LOOKBACK = 90
@@ -343,7 +344,53 @@ def trendline_region(d, zone, candidates=None):
     return pd.Series(blocked,index=d.index)
 
 
-def _confluence_checks(d):
+def pullback_signals(d, minutes=None, lookback=6):
+    """Retest of a previously broken horizontal level, confirmed at candle close.
+
+    Breakout and retest must be separate, real, contiguous closed bars.
+    The breakout level is computed from bars preceding the breakout, never
+    from the retest or future bars.
+    """
+    n=len(d)
+    result=np.zeros(n,dtype=int)
+    high=d.high.to_numpy(dtype=float)
+    low=d.low.to_numpy(dtype=float)
+    close=d.close.to_numpy(dtype=float)
+    opening=d.open.to_numpy(dtype=float)
+    times=d.datetime if minutes is not None and "datetime" in d else None
+    step=pd.Timedelta(minutes=minutes) if times is not None else None
+    for i in range(BREAKOUT_LOOKBACK+2,n):
+        for j in range(i-1,max(BREAKOUT_LOOKBACK,i-lookback)-1,-1):
+            if times is not None:
+                if any(times.iloc[k]-times.iloc[k-1]!=step for k in range(j+1,i+1)):
+                    continue
+            resistance=np.max(high[j-BREAKOUT_LOOKBACK:j])
+            support=np.min(low[j-BREAKOUT_LOOKBACK:j])
+            span=np.median(high[j-BREAKOUT_LOOKBACK:j]-low[j-BREAKOUT_LOOKBACK:j])
+            if not np.isfinite(span) or span<=0:
+                continue
+            tolerance=span*0.25
+            # Breakout is established on j; the retest occurs on i.
+            if close[j]>resistance and close[j]>opening[j]:
+                if np.any(close[j+1:i]<resistance-tolerance):
+                    continue
+                if (low[i]<=resistance+tolerance and close[i]>resistance
+                    and close[i]>opening[i] and close[i]>close[i-1]
+                    and low[i]>=resistance-2*tolerance):
+                    result[i]=1
+                    break
+            if close[j]<support and close[j]<opening[j]:
+                if np.any(close[j+1:i]>support+tolerance):
+                    continue
+                if (high[i]>=support-tolerance and close[i]<support
+                    and close[i]<opening[i] and close[i]<close[i-1]
+                    and high[i]<=support+2*tolerance):
+                    result[i]=-1
+                    break
+    return pd.Series(result,index=d.index)
+
+
+def _confluence_checks(d, minutes=None):
     """Seven signed checks, evaluated only on each closed candle and prior data."""
     def vote(up, down):
         return np.select([up, down], [1, -1], default=0)
@@ -369,7 +416,9 @@ def _confluence_checks(d):
     reject=inside&touch_resistance&~touch_support&(c<resistance-zone)&(body<0)&(upper_wick>=0.4*span)
     raw_breakout=pd.Series(vote(c>resistance,c<support),index=d.index)
     blocked=trendline_region(d,zone,candidates=raw_breakout.ne(0))
+    pullbacks=pullback_signals(d,minutes)
     checks=pd.DataFrame({
+        TRIGGER_PULLBACK:pullbacks.mask(blocked,0),
         TRIGGER_BREAKOUT:raw_breakout.mask(blocked,0),
         TRIGGER_CROSS:vote((spread.shift(1)<=0)&(spread>0),(spread.shift(1)>=0)&(spread<0)),
         TRIGGER_REJECTION:vote(bounce,reject),
@@ -394,7 +443,7 @@ def confluence_scores(votes, blocked=None):
     assert votes.shape[1] == TOTAL_CONFLUENCES
     up=votes.eq(1).sum(axis=1)
     down=votes.eq(-1).sum(axis=1)
-    triggers=votes[[TRIGGER_BREAKOUT,TRIGGER_CROSS,TRIGGER_REJECTION]]
+    triggers=votes[[TRIGGER_BREAKOUT,TRIGGER_CROSS,TRIGGER_REJECTION,TRIGGER_PULLBACK]]
     bull=triggers.eq(1).any(axis=1)
     bear=triggers.eq(-1).any(axis=1)
     # If neither trigger fired, show the stronger background count for context,
@@ -402,7 +451,7 @@ def confluence_scores(votes, blocked=None):
     scores=pd.Series(np.select(
         [bull&bear,bull,bear,up>down,down>up],
         [0,up,-down,up,-down],default=0),index=votes.index)
-    levels=votes[[TRIGGER_BREAKOUT,TRIGGER_REJECTION]]
+    levels=votes[[TRIGGER_BREAKOUT,TRIGGER_REJECTION,TRIGGER_PULLBACK]]
     level_up=levels.eq(1).any(axis=1)
     level_down=levels.eq(-1).any(axis=1)
     # Confirmed breakout or rejection is sufficient. A crossover by itself
@@ -420,6 +469,8 @@ def trigger_description(votes, direction):
     if not sign:
         return ""
     names=[]
+    if votes.get(TRIGGER_PULLBACK)==sign:
+        names.append("Pullback de alta após resistência rompida" if sign>0 else "Pullback de baixa após suporte rompido")
     if votes.get(TRIGGER_BREAKOUT)==sign:
         names.append("Rompimento de resistência" if sign>0 else "Rompimento de suporte")
     if votes.get(TRIGGER_REJECTION)==sign:
@@ -431,7 +482,7 @@ def trigger_description(votes, direction):
 
 def strong_confluence(votes,direction):
     sign=1 if direction=="CALL" else -1 if direction=="PUT" else 0
-    return sign!=0 and votes.get(TRIGGER_BREAKOUT)==sign and votes.get(TRIGGER_CROSS)==sign
+    return sign!=0 and (votes.get(TRIGGER_BREAKOUT)==sign or votes.get(TRIGGER_PULLBACK)==sign) and votes.get(TRIGGER_CROSS)==sign
 
 
 def trend_direction(d):
@@ -497,7 +548,7 @@ def candle_patterns(d, minutes=None):
 
 
 def _evaluate_rules(d,minutes=None):
-    checks,blocked=_confluence_checks(d)
+    checks,blocked=_confluence_checks(d,minutes)
     scores,ready=confluence_scores(checks,blocked)
     trend=trend_direction(d)
     patterns=candle_patterns(d,minutes)
