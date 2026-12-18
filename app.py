@@ -454,6 +454,9 @@ def automatic_levels(d):
             "lta":trend(piv_lo,lo,True),"ltb":trend(piv_hi,hi,False)}
 
 
+# Separate observation cadence from REST traffic: the asynchronous worker
+# still requests once per candle/minute, with one bounded opening retry.
+BIQUOTE_MONITOR_SECONDS=2
 ENTRY_WINDOW_SECONDS=10
 
 def timely_signal(target, now, observed_opening, seconds=ENTRY_WINDOW_SECONDS):
@@ -914,7 +917,7 @@ elif page=="Monitor de mercado":
         st.info("Escolha pelo menos um ativo no menu lateral para analisar.")
         st.stop()
     streaming_allowed=auto and (source in ("Kraken","biquote") or any(s in TWELVE_TRIAL for s in symbols))
-    @st.fragment(run_every=(None if not auto else 60 if source=="biquote" else 20 if source=="Kraken" else 30))
+    @st.fragment(run_every=(None if not auto else BIQUOTE_MONITOR_SECONDS if source=="biquote" else 20 if source=="Kraken" else 30))
     def monitor():
         # Callbacks execute before a fragment rerun. Process a click before
         # fetching data or rebuilding alert widgets (which may expire).
@@ -1036,20 +1039,26 @@ elif page=="Monitor de mercado":
                 closed=raw["closed"]  # immutable request-time closed set
                 d,calculation_error=snapshot["calculations"][symbol]
                 if calculation_error: raise ValueError(calculation_error)
-                technical_label,score,technical_votes,confirmation,neutral_closed=assessment(d,minutes,with_confirmation=True,with_neutral=True)
+                # A fast observation loop must not recalculate the same historical
+                # setups whenever there is no newly retrieved candle data.
+                setup_cache=snapshot.setdefault("setup_cache",{})
+                cached_setup=setup_cache.get(symbol)
+                if cached_setup is not None and cached_setup[0] is d:
+                    _,technical_label,score,technical_votes,confirmation,neutral_closed,recent_setup=cached_setup
+                else:
+                    technical_label,score,technical_votes,confirmation,neutral_closed=assessment(d,minutes,with_confirmation=True,with_neutral=True)
+                    # A late setup is history only, never a current opening alert.
+                    recent_setup=None
+                    if source=="biquote" and technical_label=="AGUARDAR" and len(d)>=60:
+                        for offset in range(1,min(7,len(d)-54)):
+                            past=d.iloc[:-offset]
+                            if len(past)<54: break
+                            past_label,past_score,past_votes=assessment(past,minutes)
+                            if past_label!="AGUARDAR":
+                                recent_setup=(past_score,past_votes,past.datetime.iloc[-1])
+                                break
+                    setup_cache[symbol]=(d,technical_label,score,technical_votes,confirmation,neutral_closed,recent_setup)
                 diagnostics[symbol]=(technical_label,score,technical_votes,confirmation)
-                # Show the most recent confirmed setup as history, even when
-                # the polling interval missed its live entry window. Never
-                # promote this historical setup to an executable alert.
-                recent_setup=None
-                if source=="biquote" and technical_label=="AGUARDAR" and len(d)>=60:
-                    for offset in range(1,min(7,len(d)-54)):
-                        past=d.iloc[:-offset]
-                        if len(past)<54: break
-                        past_label,past_score,past_votes=assessment(past,minutes)
-                        if past_label!="AGUARDAR":
-                            recent_setup=(past_score,past_votes,past.datetime.iloc[-1])
-                            break
                 last_start=d.datetime.iloc[-1]
                 reading_now=pd.Timestamp.now(tz="UTC")
                 direction,expiry=alert_direction(score,last_start,minutes,reading_now,queued=bool(queued),qualified=technical_label!="AGUARDAR")
@@ -1156,7 +1165,7 @@ elif page=="Monitor de mercado":
                 history[(source,asset,minutes,target)].pop("_opening_bar",None)
                 opening_signals.pop(asset,None)
                 opening_bars.pop(asset,None)
-        cadence="histórico na virada da vela / ~1 min; transmissão contínua" if source in ("Kraken","biquote") else ("histórico ~1 min" if len(symbols)==1 else "histórico ~5 min (lista)")
+        cadence=(f"monitor a cada {BIQUOTE_MONITOR_SECONDS}s; histórico na virada / ~1 min; transmissão contínua" if source=="biquote" else "histórico na virada da vela / ~1 min; transmissão contínua") if source in ("Kraken","biquote") else ("histórico ~1 min" if len(symbols)==1 else "histórico ~5 min (lista)")
         source_status.caption(f"{source} · {'Atualização automática '+cadence if auto else 'Pausado · use Atualizar análise'} · Brasília")
         if auto and source=="Twelve Data":
             status_host.caption("Consultas automáticas consomem a cota gratuita. Desative quando não estiver acompanhando.")
