@@ -1080,10 +1080,22 @@ elif page=="Monitor de mercado":
                                 new_readings.append((symbol,direction))
                     if record.get("Aviso de abertura UTC") is not None:
                         opening_signals[symbol]=record["Aviso de abertura UTC"]
+                # A browser-side biquote quote can be live while the provider's
+                # server OHLC history is late. Explain the actual delay and
+                # preserve confirmed technical bias without calling it an entry.
+                technical_bias=None
+                if technical_label!="AGUARDAR":
+                    technical_bias="COMPRA" if score>0 else "VENDA"
                 state="Dados recentes da fonte" if active else "Vela desatualizada / aguarde nova consulta"
+                if not active and source=="biquote":
+                    lag=max(0,int((reading_now-target).total_seconds()))
+                    state=f"Histórico biquote atrasado ({lag} s); sem entrada validada"
+                display_reading=LABELS[direction]
+                if direction=="AGUARDAR" and technical_bias:
+                    display_reading=f"VIÉS DE {technical_bias} · SEM ENTRADA"
                 if queued: state="Aguardando atualização do fornecedor"
                 elif waiting_rearm: state="Aguardando novas confluências"
-                rows.append({"Ativo":symbol,"Ordem técnica":abs(score) if active else -1,"Dados":state,"Leitura":LABELS[direction],"Leitura registrada (Brasília)":timing["recorded"] if timing else "—","Abertura da vela alvo (Brasília)":timing["opening"] if timing else "—","Fim da vela alvo (Brasília)":timing["closing"] if timing else "—","Atraso após abertura":timing["delay"] if timing else "—","Última vela (Brasília)":stamp.strftime("%d/%m %H:%M"),"Confluência":f"{score:+d}/{TOTAL_CONFLUENCES}" if active else "—"})
+                rows.append({"Ativo":symbol,"Ordem técnica":abs(score) if active else -1,"Dados":state,"Leitura":display_reading,"Leitura registrada (Brasília)":timing["recorded"] if timing else "—","Abertura da vela alvo (Brasília)":timing["opening"] if timing else "—","Fim da vela alvo (Brasília)":timing["closing"] if timing else "—","Atraso após abertura":timing["delay"] if timing else "—","Última vela (Brasília)":stamp.strftime("%d/%m %H:%M"),"Confluência":f"{score:+d}/{TOTAL_CONFLUENCES}" if active else "—"})
                 details[symbol]=(d,active,direction,expiry)
             except ValueError as e:
                 rows.append({"Ativo":symbol,"Dados":str(e),"Leitura":"AGUARDAR · INDISPONÍVEL","Leitura registrada (Brasília)":"—","Abertura da vela alvo (Brasília)":"—","Fim da vela alvo (Brasília)":"—","Atraso após abertura":"—","Última vela (Brasília)":"—","Confluência":"—","Ordem técnica":-1})
@@ -1148,6 +1160,8 @@ elif page=="Monitor de mercado":
                     elif opening_alert and direction=="PUT": st.error("↓ VENDA AGORA · PUT")
                     elif direction=="CALL": st.success(short[LABELS["CALL"]])
                     elif direction=="PUT": st.error(short[LABELS["PUT"]])
+                    elif row["Leitura"].startswith("VIÉS DE COMPRA"): st.info("↑ VIÉS DE COMPRA · SEM ENTRADA")
+                    elif row["Leitura"].startswith("VIÉS DE VENDA"): st.info("↓ VIÉS DE VENDA · SEM ENTRADA")
                     else: st.warning("AGUARDAR")
                     if row["Fim da vela alvo (Brasília)"]!="—":
                         st.caption("Vela-alvo: "+row["Abertura da vela alvo (Brasília)"]+" — "+row["Fim da vela alvo (Brasília)"])
