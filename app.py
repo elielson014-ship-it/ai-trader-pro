@@ -90,7 +90,7 @@ if not user:
             with st.form("login", clear_on_submit=True):
                 em=st.text_input("E-mail")
                 pw=st.text_input("Senha",type="password")
-                submit=st.form_submit_button("Entrar",type="primary",use_container_width=True)
+                submit=st.form_submit_button("Entrar",type="primary",width="stretch")
             if submit:
                 try:
                     auth.auth.sign_in_with_password({"email":em.strip(),"password":pw})
@@ -102,7 +102,7 @@ if not user:
                 email2=st.text_input("Seu e-mail")
                 p1=st.text_input("Crie uma senha (mínimo 8 caracteres)",type="password")
                 p2=st.text_input("Repita a senha",type="password")
-                submit2=st.form_submit_button("Solicitar cadastro",use_container_width=True)
+                submit2=st.form_submit_button("Solicitar cadastro",width="stretch")
             if submit2:
                 if len(p1)<8 or p1!=p2: st.error("Use pelo menos 8 caracteres e confirme a mesma senha.")
                 else:
@@ -110,7 +110,7 @@ if not user:
                         create_client(URL,ANON).auth.sign_up({"email":email2.strip(),"password":p1})
                         st.success("Solicitação recebida. Confirme seu e-mail, se solicitado, e aguarde a aprovação.")
                     except Exception: st.error("Não foi possível concluir o cadastro.")
-        st.caption("Acesso sujeito à aprovação. Sem conexão com corretoras. • Versão 3.4")
+        st.caption("Acesso sujeito à aprovação. Sem conexão com corretoras. • Versão 3.5")
     st.stop()
 
 email=(getattr(user,"email","") or "").lower()
@@ -130,7 +130,7 @@ with st.sidebar:
     st.caption("TERMINAL PRIVADO")
     st.write(email)
     st.caption("Administrador" if is_admin else "Conta pessoal")
-    st.button("Sair",on_click=logout,use_container_width=True)
+    st.button("Sair",on_click=logout,width="stretch")
     st.divider()
 if access not in ("admin","approved"):
     st.error("Acesso bloqueado." if access=="blocked" else "Seu cadastro está aguardando aprovação ou confirmação de e-mail.")
@@ -144,7 +144,7 @@ with st.sidebar:
     if is_admin: pages.append("Administração")
     page=st.radio("Navegação",pages,label_visibility="collapsed")
     st.divider()
-    st.caption("Análise educacional • Simulação sem dinheiro real • Versão 3.4")
+    st.caption("Análise educacional • Simulação sem dinheiro real • Versão 3.5")
 
 def chart(d, title, compact=False,target_zone=None):
     x=d.datetime.dt.tz_convert(BRASIL) if "datetime" in d.columns else d.index
@@ -163,7 +163,7 @@ def chart(d, title, compact=False,target_zone=None):
         f.add_shape(type="rect",xref="x",yref="paper",x0=lo.isoformat(),x1=hi.isoformat(),y0=0,y1=1,fillcolor=color,opacity=.17,line=dict(color=color,width=1),layer="below")
         f.add_annotation(x=hi.isoformat(),y=.98,xref="x",yref="paper",text="VELA-ALVO · "+direction,xanchor="right",yanchor="top",showarrow=False,font=dict(color=color,size=11),bgcolor="#111c2e",borderpad=4)
         f.update_xaxes(range=[(x.iloc[0]-step*.5).isoformat(),(hi+step*.4).isoformat()])
-    st.plotly_chart(f,use_container_width=True,config={"displaylogo":False})
+    st.plotly_chart(f,width="stretch",config={"displaylogo":False})
 
 def detail(d,symbol, minutes, active=True, historic=False, compact=False, live_direction=None,target_zone=None):
     a=d.iloc[-1]
@@ -191,10 +191,10 @@ def detail(d,symbol, minutes, active=True, historic=False, compact=False, live_d
         with st.expander("Como os indicadores chegaram a essa leitura"):
             for name,v in votes.items(): st.write(f"{name}: "+("alta" if v>0 else "baixa" if v<0 else "neutro"))
         with st.expander("Histórico de indicadores"):
-            st.dataframe(d.tail(20),use_container_width=True)
+            st.dataframe(d.tail(20),width="stretch")
         if historic:
-            h,n=historical_check(d)
-            st.caption(f"Verificação ilustrativa neste histórico: {h}/{n} leituras coincidiram com a direção da vela seguinte (empates excluídos). Não é validação fora da amostra." if n else "Histórico insuficiente para verificar leituras passadas.")
+            h,n=historical_check(d,minutes)
+            st.caption(f"Verificação ilustrativa neste histórico: {h}/{n} leituras coincidiram com a direção da vela seguinte (empates e lacunas de horário excluídos quando há datas). Não é validação fora da amostra." if n else "Histórico insuficiente para verificar leituras passadas.")
             st.download_button("Baixar indicadores CSV",d.to_csv(index=False).encode("utf-8"),"analise_ai_trader_pro.csv","text/csv")
 
 @st.cache_data(ttl=60,max_entries=60,show_spinner=False)
@@ -290,7 +290,7 @@ if page=="Monitor de mercado":
             groups = {"Major": "Principal", "Minor": "Cruzado / secundário", "Exotic": "Exótico"}
             if st.checkbox("Ver lista de todas as paridades de moedas",key="catalog_show"):
                 table = pd.DataFrame([{"Par": item["symbol"], "Grupo": groups.get(item["group"], item["group"]), "Moeda base": item["base"], "Moeda cotada": item["quote"]} for item in catalog])
-                st.dataframe(table, hide_index=True, use_container_width=True, height=400)
+                st.dataframe(table, hide_index=True, width="stretch", height=400)
                 st.caption("A listagem é uma referência de símbolos, não uma verificação de mercado aberto ou disponibilidade no plano.")
         if source=="Twelve Data":
             extra=st.text_input("Adicionar símbolo da Twelve Data (opcional)",placeholder="Ex.: GBP/CHF ou IBM").strip().upper()
@@ -322,7 +322,7 @@ if page=="Monitor de mercado":
         auth_status=check_access(current)
         if auth_status not in ("admin","approved") or (auth_status!="admin" and not (SHARE_KRAKEN if source=="Kraken" else SHARE_TWELVE)):
             st.error("Acesso ao monitor indisponível."); return
-        manual=st.button("Consultar / atualizar",use_container_width=False)
+        manual=st.button("Consultar / atualizar",width="content")
         rows=[]
         details={}
         if "monitor_history" not in st.session_state:
@@ -431,7 +431,7 @@ if page=="Monitor de mercado":
                     st.caption(str(row["Dados"])+" · Confluência "+str(row["Confluência"]))
         if not compact:
             st.markdown("**Todos os ativos selecionados**")
-            st.dataframe(ranking,hide_index=True,use_container_width=True)
+            st.dataframe(ranking,hide_index=True,width="stretch")
         if details:
             selected=st.selectbox("Ver gráfico do ativo",list(details),key="detail_"+source+"_"+category)
             d,active,direction,expiry=details[selected]
@@ -451,7 +451,7 @@ if page=="Monitor de mercado":
             st.caption("Compara a direção da vela seguinte exata (abertura × fechamento) com a leitura registrada antes do encerramento dessa vela; exclui empates e dados faltantes. Não simula preço de entrada, retorno ou acurácia futura. Atualize os mesmos ativos/períodos para obter resultados. Mantém até 1.500 registros na sessão; exporte antes de sair.")
             if records:
                 history_frame=pd.DataFrame(records[::-1])
-                st.dataframe(history_frame,hide_index=True,use_container_width=True)
+                st.dataframe(history_frame,hide_index=True,width="stretch")
                 st.download_button("Exportar histórico de leituras",history_frame.to_csv(index=False).encode("utf-8"),"leituras_monitor.csv","text/csv",key="monitor_export")
             else: st.info("Nenhuma leitura direcional registrada ainda. Aguarde novas velas e mantenha a página aberta.")
     monitor()
@@ -524,21 +524,21 @@ elif page=="Simulador de opções binárias":
                 max_stake=min(1000,int(replay['balance']))
                 stake=st.number_input("Pontos fictícios",min_value=1,max_value=max_stake,value=min(100,max_stake),step=1,key="demo_stake_"+str(replay['cursor'])+"_"+str(max_stake))
                 x,y=st.columns(2)
-                call=x.button("↗ COMPRA · CALL",use_container_width=True,type="primary")
-                put=y.button("↘ VENDA · PUT",use_container_width=True)
+                call=x.button("↗ COMPRA · CALL",width="stretch",type="primary")
+                put=y.button("↘ VENDA · PUT",width="stretch")
                 if call or put:
                     register_choice(replay,"CALL" if call else "PUT",int(stake))
                     st.rerun()
             elif not remaining: st.success("Exercício concluído.")
             else: st.info("Saldo fictício insuficiente. Continue observando ou reinicie o exercício.")
-            if st.button(f"Revelar vela nº {replay['cursor']+1}" if remaining else "Exercício concluído",use_container_width=True,disabled=not remaining,type="primary"):
+            if st.button(f"Revelar vela nº {replay['cursor']+1}" if remaining else "Exercício concluído",width="stretch",disabled=not remaining,type="primary"):
                 advance(replay)
                 st.rerun()
     op_tab,rule_tab=st.tabs(["Minhas escolhas","Desempenho da regra técnica"])
     with op_tab:
         if replay["trades"]:
             frame=pd.DataFrame(replay["trades"][::-1])
-            st.dataframe(frame,hide_index=True,use_container_width=True)
+            st.dataframe(frame,hide_index=True,width="stretch")
             st.download_button("Exportar escolhas CSV",frame.to_csv(index=False).encode("utf-8"),"demonstracao_escolhas.csv","text/csv",key="demo_trades_export")
         else: st.info("Escolha CALL ou PUT e avance para registrar seu primeiro resultado. Você também pode avançar sem escolher.")
     with rule_tab:
@@ -549,7 +549,7 @@ elif page=="Simulador de opções binárias":
         st.caption("Cada leitura é calculada antes de revelar a vela seguinte. Empates e AGUARDAR ficam fora da taxa. Cenários sintéticos não validam desempenho no mercado real.")
         if replay["observations"]:
             obs=pd.DataFrame(replay["observations"][::-1])
-            st.dataframe(obs,hide_index=True,use_container_width=True)
+            st.dataframe(obs,hide_index=True,width="stretch")
             st.download_button("Exportar verificações CSV",obs.to_csv(index=False).encode("utf-8"),"demonstracao_leituras.csv","text/csv",key="demo_rule_export")
     st.caption("Sessão temporária: saldo e histórico não são salvos no banco e podem ser perdidos ao atualizar a página, desconectar ou sair. Exporte os arquivos antes de fechar. Não há depósitos, saques ou execução real.")
 
@@ -559,15 +559,18 @@ elif page=="Análise CSV":
     group=c1.selectbox("Mercado",list(CATALOG)+["Outro"])
     symbol=c2.selectbox("Ativo",CATALOG[group]) if group in CATALOG else c2.text_input("Ativo","Outro")
     minutes=INTERVALS[c3.selectbox("Temporalidade",list(INTERVALS),index=1)]
-    uploaded=st.file_uploader("Carregar histórico OHLC",type=["csv"])
+    uploaded=st.file_uploader("Carregar histórico OHLC (até 5 MB)",type=["csv"])
     st.caption("Colunas open, high, low, close; mínimo 35 velas fechadas, antigas primeiro se não houver horário. Horários sem fuso serão interpretados como UTC. Use somente dados cuja licença autorize esse uso.")
     if uploaded:
+        if uploaded.size>5_000_000:
+            st.error("Arquivo acima de 5 MB. Reduza a quantidade de velas antes de importar.")
+            st.stop()
         try:
             raw=pd.read_csv(uploaded,sep=None,engine="python")
             d=indicators(raw)
             st.caption(f"{len(d)} velas válidas • Dados históricos, não cotações atuais.")
             detail(d,symbol,minutes,historic=True)
-        except Exception as e: st.error("Não foi possível analisar o CSV. Confira o separador, colunas e a quantidade de velas.")
+        except Exception as e: st.error("Não foi possível analisar o CSV. Confira o separador, colunas, horários e quantidade de velas.")
     else:
         with st.container(border=True):
             st.info("Adicione um CSV para visualizar seu gráfico e indicadores.")
@@ -589,7 +592,7 @@ elif page=="Administração" and is_admin:
                 else:
                     y.write({"pending":"Pendente","approved":"Aprovado","blocked":"Bloqueado"}.get(row["status"],row["status"]))
                     new="blocked" if row["status"]=="approved" else "approved"
-                    if z.button("Bloquear" if new=="blocked" else "Aprovar",key="admin_"+row["id"],use_container_width=True):
+                    if z.button("Bloquear" if new=="blocked" else "Aprovar",key="admin_"+row["id"],width="stretch"):
                         if check_access(get_verified_user())!="admin": st.error("Não autorizado."); st.stop()
                         db.table("profiles").update({"status":new}).eq("id",row["id"]).execute()
                         st.rerun()
