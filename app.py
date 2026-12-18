@@ -639,6 +639,19 @@ def forex_catalog_cached(key):
         # Short-lived fallback avoids repeatedly hitting a failing API.
         return [{"symbol": p, "group": "Não confirmado", "base": "", "quote": ""} for p in CATALOG["Forex"]], str(exc)
 
+def apply_chart_selection(state, selection_key, pending_key, symbols):
+    """Consume a chart request only before the sidebar widget is instantiated."""
+    requested=state.pop(pending_key,None)
+    if requested in symbols:
+        state[selection_key]=requested
+    elif symbols and state.get(selection_key) not in symbols:
+        state[selection_key]=symbols[0]
+
+def queue_chart_selection(pending_key, symbol):
+    # Notification buttons belong to a fragment; do not mutate a widget
+    # owned by the full application from that fragment's callback.
+    st.session_state[pending_key]=symbol
+
 if page=="Monitor de mercado":
     st.markdown("### 📈 Mercado ao vivo")
     allowed_sources=[]
@@ -713,15 +726,15 @@ if page=="Monitor de mercado":
     defaults=opts[:1] if category=="Forex" else opts[:2]
     selection_key="selection_"+source+"_"+category
     chart_selection_key="detail_"+source+"_"+category
+    chart_pending_key="pending_"+chart_selection_key
     with assets_slot:
         if selection_key in st.session_state:
             valid=[symbol for symbol in st.session_state[selection_key] if symbol in opts][:MAX_WATCHLIST]
             if valid!=st.session_state[selection_key]: st.session_state[selection_key]=valid
         symbols=st.multiselect("Ativos a acompanhar",opts,default=defaults if selection_key not in st.session_state else None,max_selections=MAX_WATCHLIST,key=selection_key,placeholder="Digite o nome ou símbolo")
         st.caption(f"{len(symbols)} de até {min(MAX_WATCHLIST,len(opts))} ativos selecionados.")
+        apply_chart_selection(st.session_state,chart_selection_key,chart_pending_key,symbols)
         if symbols:
-            if st.session_state.get(chart_selection_key) not in symbols:
-                st.session_state[chart_selection_key]=symbols[0]
             st.selectbox("Ativo exibido no gráfico",symbols,index=None,key=chart_selection_key,disabled=len(symbols)==1)
         overlays=st.toggle("Indicadores no gráfico",value=False,key="chart_overlays",help="Exibe médias e bandas calculadas com velas fechadas.")
     if not symbols:
@@ -730,6 +743,10 @@ if page=="Monitor de mercado":
     streaming_allowed=auto and (source in ("Kraken","biquote") or any(s in TWELVE_TRIAL for s in symbols))
     @st.fragment(run_every=(2 if (not auto or source in ("Kraken","biquote") or len(symbols)==1) else 8 if streaming_allowed else 30))
     def monitor():
+        # Callbacks execute before a fragment rerun. Process a click before
+        # fetching data or rebuilding alert widgets (which may expire).
+        if chart_pending_key in st.session_state:
+            st.rerun(scope="app")
         # Keep the prior bounded permission recheck interval even with faster chart repaint.
         auth_key=(str(user.id),source)
         auth_record=st.session_state.get("stream_auth_v43")
@@ -1045,27 +1062,30 @@ tick();setInterval(tick,250);
                     st.warning("🟡 AGUARDAR · sem sinal técnico atual válido")
                 st.divider()
                 st.markdown("**🔔 Outros ativos**")
-                st.caption("Clique no sinal para abrir o gráfico.")
-                if opportunities:
-                    for alert_row in opportunities:
-                        asset=alert_row["Ativo"]
-                        if asset==selected:continue
+                st.caption("Clique no ativo para abrir o gráfico.")
+                active_alerts={item["Ativo"]:item for item in opportunities}
+                # Keep the same buttons and keys when a candle closes or a
+                # signal changes. A click must still navigate after expiration.
+                for asset in symbols:
+                    alert_row=active_alerts.get(asset)
+                    is_selected=asset==selected
+                    if is_selected:
+                        icon,action="📊","Exibindo"
+                    elif alert_row:
                         direction_alert=details[asset][2]
-                        icon="🟢" if direction_alert=="CALL" else "🔴"
-                        with st.container(border=True):
-                            if st.button(f"{icon} {asset} · {'COMPRA' if direction_alert=='CALL' else 'VENDA'}",
-                                      key="side_alert_"+source+"_"+category+"_"+str(minutes)+"_"+asset,
-                                      width="stretch",
-                                      help="Abrir gráfico de "+asset,
-                                      on_click=lambda chosen=asset: st.session_state.update({chart_selection_key:chosen})):
-                                # Rebuild the sidebar so its selection matches the chart.
-                                st.rerun()
+                        icon,action=("🟢","COMPRA") if direction_alert=="CALL" else ("🔴","VENDA")
+                    else:
+                        icon,action="⚪","AGUARDAR" if asset in details else "Sem dados"
+                    with st.container(border=True):
+                        st.button(f"{icon} {asset} · {action}",
+                                  key="side_alert_"+source+"_"+category+"_"+str(minutes)+"_"+asset,
+                                  width="stretch",disabled=is_selected,
+                                  help="Exibido no gráfico" if is_selected else "Abrir gráfico de "+asset,
+                                  on_click=queue_chart_selection,args=(chart_pending_key,asset))
+                        if alert_row and not is_selected:
                             st.caption("Confluência "+alert_row["Confluência"]+" · até "+alert_row["Fim da vela alvo (Brasília)"])
-                            st.caption("Próxima vela: possível "+("COMPRA" if direction_alert=="CALL" else "VENDA")+" (projeção não confirmada)")
-                    if len(opportunities)==1 and opportunities[0]["Ativo"]==selected:
-                        st.caption("Sem outros ativos com sinal ativo.")
-                else:
-                    st.info("🟡 AGUARDAR · sem sinais ativos.")
+                if not active_alerts:
+                    st.caption("Sem sinais ativos; você ainda pode abrir qualquer ativo monitorado.")
                 st.caption("Sinais técnicos, não ordens. Atualizam conforme a consulta do histórico.")
         if not details: st.caption("Leitura técnica, sem ordens de operação. Opções binárias têm alto risco.")
         # The watchlist remains accessible without pushing the chart down.
