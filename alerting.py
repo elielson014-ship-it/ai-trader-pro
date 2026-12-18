@@ -2,7 +2,7 @@
 import pandas as pd
 
 MIN_CONFLUENCE = 4
-TOTAL_CONFLUENCES = 7
+TOTAL_CONFLUENCES = 8
 CURRENT_RULE = "5.0"
 
 LABELS = {'CALL': 'COMPRA (CALL) · viés de alta',
