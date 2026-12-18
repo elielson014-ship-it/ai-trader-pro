@@ -45,7 +45,10 @@ st.markdown("""
 html,body,[data-testid="stAppViewContainer"],[data-testid="stMain"]{background:#0c0914;color:#f5edff}
 [data-testid="stHeader"]{background:#0c0914e8}
 [data-testid="stSidebar"]{background:#130d20;border-right:1px solid #38214e}
-.block-container{max-width:1560px;padding-top:1.1rem;padding-bottom:2rem}
+.block-container{max-width:1740px;padding-top:1.1rem;padding-bottom:2rem}
+[data-testid="stSidebar"]{min-width:270px}
+[data-testid="stSidebar"] [data-testid="stRadio"] label{font-weight:650}
+[data-testid="stSidebar"] [data-testid="stExpander"]{border:1px solid #43265a;border-radius:10px}
 [data-testid="stMetric"]{background:linear-gradient(135deg,#20132f,#170e23);border:1px solid #45285c;border-radius:12px}
 [data-testid="stMetricLabel"],.eyebrow{color:#c4add9}
 [data-testid="stMetricValue"]{color:#fff;font-weight:750}
@@ -173,8 +176,8 @@ with st.sidebar:
     pages=["Monitor de mercado","Simulador de opções binárias","Análise CSV","Metodologia"]
     if is_admin: pages.append("Administração")
     page=st.radio("Navegação",pages,label_visibility="collapsed",format_func=lambda name: {
-        "Monitor de mercado":"Analisar mercado","Simulador de opções binárias":"Treinar (demo)",
-        "Análise CSV":"Importar histórico","Metodologia":"Como funciona","Administração":"Usuários"
+        "Monitor de mercado":"📊 Mercado","Simulador de opções binárias":"🧪 Treinar",
+        "Análise CSV":"📂 Histórico","Metodologia":"❔ Ajuda","Administração":"👥 Usuários"
     }[name])
     st.divider()
     with st.expander("Minha conta"):
@@ -622,7 +625,7 @@ def forex_catalog_cached(key):
         return [{"symbol": p, "group": "Não confirmado", "base": "", "quote": ""} for p in CATALOG["Forex"]], str(exc)
 
 if page=="Monitor de mercado":
-    st.markdown("### Gráfico de mercado")
+    st.markdown("### 📈 Mercado ao vivo")
     allowed_sources=[]
     if is_admin or SHARE_KRAKEN: allowed_sources.append("Kraken")
     if is_admin or SHARE_TWELVE: allowed_sources.extend(["Twelve Data","biquote"])
@@ -630,18 +633,17 @@ if page=="Monitor de mercado":
         st.info("As cotações estão reservadas ao administrador até obter autorização de exibição a terceiros. Você pode usar Treinar (demo) ou Importar histórico no menu.")
         st.stop()
     markets=[category for category in CATALOG if "Twelve Data" in allowed_sources or (category=="Forex" and "biquote" in allowed_sources) or category=="Criptomoedas"]
-    c1,asset_col,c2=st.columns([1.25,2.5,1.1],vertical_alignment="top")
-    category=c1.selectbox("Mercado",markets,index=markets.index("Criptomoedas"),key="simple_market")
-    period=c2.selectbox("Tempo da vela",list(INTERVALS),index=1,key="monitor_period")
+    # Controls live in the collapsible left sidebar, leaving the chart uncluttered.
+    with st.sidebar:
+        st.markdown("**🎛️ Painel de controle**")
+        category=st.selectbox("🌐 Mercado",markets,index=markets.index("Criptomoedas"),key="simple_market")
+        period=st.selectbox("⏱️ Tempo da vela",list(INTERVALS),index=1,key="monitor_period")
     minutes=INTERVALS[period]
-    # Forex, stocks and commodities select Twelve Data automatically.
     source="Kraken" if category=="Criptomoedas" and "Kraken" in allowed_sources else "biquote" if category=="Forex" and "biquote" in allowed_sources else "Twelve Data"
-    assets_slot=asset_col.container()
-    toggles_slot=st.container()
-    with toggles_slot:
+    assets_slot=st.sidebar.container()
+    with st.sidebar.expander("⚙️ Configurações e áudio"):
         auto=st.toggle("Atualizar automaticamente",value=True,key="monitor_auto_v41",help="Consulta enquanto a página estiver aberta.")
         compact=False
-    with st.expander("Configurações avançadas"):
         if category=="Criptomoedas":
             source=st.selectbox("Fonte de cotações",allowed_sources,key="monitor_source")
         else:
@@ -689,6 +691,7 @@ if page=="Monitor de mercado":
             with catalog_slot: st.warning("Símbolo inválido.")
     defaults=opts[:1] if category=="Forex" else opts[:2]
     with assets_slot:
+        st.markdown("**📌 Ativos monitorados**")
         symbols=st.multiselect("Ativos a acompanhar",opts,default=defaults,max_selections=MAX_WATCHLIST,key="selection_"+source+"_"+category,placeholder="Digite o nome ou símbolo")
         st.caption(f"{len(symbols)} de até {min(MAX_WATCHLIST,len(opts))} ativos selecionados"+(f" · {len(opts)} pares no catálogo" if category=="Forex" else "")+".")
     if not symbols:
