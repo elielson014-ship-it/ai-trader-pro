@@ -1,4 +1,4 @@
-# V.E.R.A IA · Versão 4.2
+# V.E.R.A IA · Versão 4.3
 
 Painel educacional de análise técnica com login privado, aprovação administrativa, monitor multiativo e arquivos CSV. Não é um modelo preditivo treinado nem executa operações.
 
@@ -64,3 +64,7 @@ A atualização automática começa ativada (pode ser desligada). O gráfico mos
 
 ## Gráfico de negociação v4.2
 Visual original de terminal: gráfico central ampliado, velas preenchidas de alta/baixa, escala na direita, linha horizontal com o último preço recebido (ou fechamento anterior quando não há vela provisória), cursor em cruz, área da vela-alvo e marca vertical do horário teórico de fechamento da vela da fonte. O histórico é carregado, mas o zoom inicial destaca aproximadamente 36 velas no desktop e 22 no modo lado a lado. Ferramentas nativas permitem zoom, arrastar, restaurar escala e exportar imagem. O botão Indicadores no gráfico alterna as linhas de médias e bandas sem alterar os cálculos nem alertas; por padrão a visualização é limpa. O resumo multiativo fica abaixo do gráfico. Não há ordens, preço de entrada, expiração de operação ou conexão com corretora.
+
+
+## Transmissão contínua v4.3
+Com atualização automática ligada, o gráfico selecionado tenta WebSocket da Kraken (OHLC real por evento de negociação) ou o teste de preços da Twelve Data para EUR/USD. As conexões são server-side, compartilhadas por fonte, com reconexão e expiração da inscrição após 35 segundos sem demanda; a chave não sai do servidor. A interface tenta repintar a cada segundo quando o ativo pode usar streaming. A hora exibida é o tempo desde o recebimento do dado pelo servidor, não atraso medido até a corretora. Na Twelve Data, a vela visual é parcial, agregando apenas os preços recebidos (e o OHLC provisório da consulta quando há); abertura/extremos podem diferir da vela oficial. Ticks não são usados para cálculo de indicadores, histórico ou avaliação de acertos. O histórico Kraken continua em REST e é consultado também na mudança de intervalo; o da Twelve Data continua respeitando as cotas. Outros ativos Twelve Data ficam em REST porque o acesso integral WebSocket exige plano compatível e o teste só cobre símbolos admitidos. Ausência de cotação recente, falhas de conexão e restrições têm fallback explícito para consultas periódicas. Não é transmissão sincronizada com a corretora nem garantia de ausência de atrasos, e não estabelece instante exato de entrada.
