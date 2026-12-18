@@ -1,7 +1,7 @@
 import unittest
 import pandas as pd
 from market import (closed_candles, freshness, indicators, assessment,
-                    candles_from_kraken, candles_from_twelve, parse_forex_catalog, fetch_forex_catalog, CATALOG, market_snapshot, forming_candle, parse_twelve_quote, confluence_votes, TRIGGER_BREAKOUT, TRIGGER_CROSS, TRIGGER_REJECTION, trigger_description, strong_confluence)
+                    candles_from_kraken, candles_from_twelve, parse_forex_catalog, fetch_forex_catalog, CATALOG, market_snapshot, forming_candle, parse_twelve_quote, confluence_votes, historical_check, TRIGGER_BREAKOUT, TRIGGER_CROSS, TRIGGER_REJECTION, trigger_description, strong_confluence, trendline_region, _confluence_checks)
 from unittest.mock import patch
 class MarketTest(unittest.TestCase):
     def setUp(self):
@@ -114,6 +114,69 @@ class MarketTest(unittest.TestCase):
         # Rejecting both extremes in the same wide candle is ambiguous.
         d.loc[39,["open","close","low","high"]]=[100.6,99.6,98.0,102.0]
         self.assertEqual(assessment(d)[0],"AGUARDAR")
+    def trendline_breakout_fixture(self):
+        d=pd.DataFrame({"open":[103.0]*40,"close":[104.0]*40,
+            "high":[104.0]*40,"low":[101.6]*40,
+            "EMA 9":[101.0]*40,"EMA 21":[100.0]*40,
+            "RSI 14":[60.0]*40,"MACD":[1.0]*40,"Sinal MACD":[0.0]*40})
+        d.loc[10,"low"]=95.0
+        d.loc[25,"low"]=99.0
+        d.loc[39,["open","close","low","high"]]=[103.2,105.0,102.6,105.5]
+        return d
+    def test_breakout_near_lta_blocked_even_with_crossover(self):
+        d=self.trendline_breakout_fixture()
+        d.loc[38,"EMA 9"]=99.0
+        checks,blocked=_confluence_checks(d)
+        self.assertTrue(blocked.iloc[-1])
+        self.assertEqual(checks[TRIGGER_BREAKOUT].iloc[-1],0)
+        self.assertEqual(checks[TRIGGER_CROSS].iloc[-1],1)
+        self.assertEqual(assessment(d)[0],"AGUARDAR")
+        self.assertFalse(strong_confluence(assessment(d)[2],"CALL"))
+    def test_breakout_near_ltb_blocked(self):
+        d=self.trendline_breakout_fixture()
+        transformed=d.copy()
+        transformed["open"]=200-d.open
+        transformed["close"]=200-d.close
+        transformed["high"]=200-d.low
+        transformed["low"]=200-d.high
+        transformed["EMA 9"]=200-d["EMA 9"]
+        transformed["EMA 21"]=200-d["EMA 21"]
+        transformed["RSI 14"]=100-d["RSI 14"]
+        transformed["MACD"]=-d["MACD"]
+        checks,blocked=_confluence_checks(transformed)
+        self.assertTrue(blocked.iloc[-1])
+        self.assertEqual(checks[TRIGGER_BREAKOUT].iloc[-1],0)
+        self.assertEqual(assessment(transformed)[0],"AGUARDAR")
+    def test_breakout_away_from_trendline_remains_eligible(self):
+        d=self.trendline_breakout_fixture()
+        d.loc[39,["open","low"]]=[104.0,103.6]
+        checks,blocked=_confluence_checks(d)
+        self.assertFalse(blocked.iloc[-1])
+        self.assertEqual(checks[TRIGGER_BREAKOUT].iloc[-1],1)
+        self.assertEqual(assessment(d)[0],"VIÉS DE ALTA")
+    def test_prior_breach_invalidates_trendline_and_future_does_not_change_filter(self):
+        d=self.trendline_breakout_fixture()
+        original,blocked=_confluence_checks(d)
+        future=pd.concat([d,d.tail(1).assign(high=200),d.tail(1).assign(low=1)],ignore_index=True)
+        new,new_blocked=_confluence_checks(future)
+        self.assertTrue(original.equals(new.iloc[:len(d)]))
+        self.assertTrue(blocked.equals(new_blocked.iloc[:len(d)]))
+        d.loc[38,["close","low"]]=[100.0,99.5]
+        self.assertFalse(_confluence_checks(d)[1].iloc[-1])
+        self.assertEqual(assessment(d)[0],"VIÉS DE ALTA")
+    def test_historical_filter_matches_live_filter(self):
+        d=self.trendline_breakout_fixture()
+        following=d.tail(1).assign(open=105.0,close=105.5,high=106.0,low=104.8)
+        self.assertEqual(historical_check(pd.concat([d,following],ignore_index=True)),(0,0))
+        d.loc[39,["open","low"]]=[104.0,103.6]
+        self.assertEqual(historical_check(pd.concat([d,following],ignore_index=True)),(1,1))
+    def test_no_trendline_from_unconfirmed_pivot(self):
+        d=self.trendline_breakout_fixture()
+        # The second swing has only two right-hand bars before the candidate.
+        d.loc[25,"low"]=101.6
+        d.loc[36,"low"]=99.0
+        self.assertFalse(_confluence_checks(d)[1].iloc[-1])
+        self.assertEqual(assessment(d)[0],"VIÉS DE ALTA")
     def test_conflicting_triggers_are_blocked(self):
         d=self.setup_rule_candles()
         d.loc[39,["close","low","high"]]=[97.0,96.8,100.1]
