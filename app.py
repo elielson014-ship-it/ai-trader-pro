@@ -14,10 +14,10 @@ import pandas as pd
 import plotly.graph_objects as go
 from supabase import create_client
 from demo import INITIAL_BALANCE, synthetic_candles, new_replay, visible, register_choice, advance, rate, monitor_observe, alert_wav, replay_reading
-from alerting import alert_direction, target_timing, LABELS, MIN_CONFLUENCE
+from alerting import alert_direction, target_timing, LABELS, MIN_CONFLUENCE, TOTAL_CONFLUENCES
 from quota import MAX_WATCHLIST, RequestBudget, LocalQuotaWait
 from streaming import LiveFeed, TWELVE_TRIAL
-from market import ProviderRateLimit, CATALOG, KRAKEN, INTERVALS, fetch_market, fetch_forex_catalog, closed_candles, freshness, indicators, assessment, historical_check, market_snapshot, forming_candle, fetch_twelve_quote
+from market import ProviderRateLimit, CATALOG, KRAKEN, INTERVALS, fetch_market, fetch_forex_catalog, closed_candles, freshness, indicators, assessment, historical_check, market_snapshot, forming_candle, fetch_twelve_quote, trigger_description
 
 st.set_page_config(page_title="V.E.R.A IA", page_icon="🔮", layout="wide", initial_sidebar_state="expanded")
 st.markdown("""
@@ -150,7 +150,7 @@ if not user:
                         create_client(URL,ANON).auth.sign_up({"email":email2.strip(),"password":p1})
                         st.success("Solicitação recebida. Confirme seu e-mail, se solicitado, e aguarde a aprovação.")
                     except Exception: st.error("Não foi possível concluir o cadastro.")
-        st.caption("Acesso sujeito à aprovação. Sem conexão com corretoras. • Versão 4.8")
+        st.caption("Acesso sujeito à aprovação. Sem conexão com corretoras. • Versão 4.9")
     st.stop()
 
 email=(getattr(user,"email","") or "").lower()
@@ -220,7 +220,7 @@ with st.sidebar:
     with st.expander("Minha conta"):
         st.write(email)
         st.button("Sair",on_click=logout,width="stretch")
-    st.caption("V.E.R.A IA · Versão 4.8")
+    st.caption("V.E.R.A IA · Versão 4.9")
 
 def chart(d, title, compact=False, target_zone=None, forming=None, minutes=None,
           terminal=False, overlays=True, closing_at=None, chart_key=None, forming_sampled=False):
@@ -625,7 +625,7 @@ def detail(d,symbol, minutes, active=True, historic=False, compact=False, live_d
             if "ALTA" in label.upper(): st.success(label)
             elif "BAIXA" in label.upper(): st.error(label)
             else: st.warning(label)
-            st.caption(f"Confluência técnica: {score:+d}/4. Não é probabilidade de acerto nem previsão validada." if active or historic else "Leitura atual indisponível: dados antigos.")
+            st.caption(f"Confluência técnica: {score:+d}/{TOTAL_CONFLUENCES}. Não é probabilidade de acerto nem previsão validada." if active or historic else "Leitura atual indisponível: dados antigos.")
         if compact and not simple:
             col1,col2=st.columns(2)
             col1.metric("Último fechamento",f"{a.close:.6g}")
@@ -639,7 +639,7 @@ def detail(d,symbol, minutes, active=True, historic=False, compact=False, live_d
         else:
             draw_analysis_chart()
         if simple:
-            st.caption("Sinais: 4/4 confluências alinhadas e uma vela de intervalo por ativo, fonte e período. ✓ WIN / ✕ LOSS: resultado técnico da vela fechada dos avisos de abertura. Setas cinza: leituras tardias, sem aviso de entrada.")
+            st.caption("Sinais: mínimo de 4/6 confluências, com rompimento ou cruzamento de médias confirmado; uma vela de intervalo por ativo, fonte e período. ✓ WIN / ✕ LOSS: resultado técnico da vela fechada dos avisos de abertura. Setas cinza: leituras tardias, sem aviso de entrada.")
             st.caption("Transmissão não mede o atraso da corretora. Indicadores usam velas fechadas da consulta; não há garantia de entrada ou execução. Opções binárias têm alto risco.")
         if target_zone is not None: st.caption("Área colorida: intervalo da vela-alvo. A vela em formação, quando disponível, usa dados recebidos da fonte.")
         with st.expander("Indicadores e detalhes técnicos"):
@@ -649,12 +649,12 @@ def detail(d,symbol, minutes, active=True, historic=False, compact=False, live_d
                 col2.metric("RSI 14",f"{a['RSI 14']:.1f}")
                 col3.metric("EMA 9",f"{a['EMA 9']:.6g}")
                 col4.metric("EMA 21",f"{a['EMA 21']:.6g}")
-                st.caption(f"Confluência: {score:+d}/4. Não é probabilidade de acerto.")
-            for name,v in votes.items(): st.write(f"{name}: "+("alta" if v>0 else "baixa" if v<0 else "neutro"))
+                st.caption(f"Confluência: {score:+d}/{TOTAL_CONFLUENCES}. Não é probabilidade de acerto.")
+            for name,v in votes.items(): st.write(f"{name}: "+("alta" if v>0 else "baixa" if v<0 else "sem confirmação"))
             st.dataframe(d.tail(20),width="stretch")
         if historic:
             h,n=historical_check(d,minutes)
-            st.caption(f"Verificação ilustrativa (4/4, com uma vela de intervalo): {h}/{n} leituras coincidiram com a direção da vela seguinte (empates e lacunas de horário excluídos quando há datas). Não é validação fora da amostra." if n else "Histórico insuficiente para verificar leituras passadas.")
+            st.caption(f"Verificação ilustrativa (4/6 ou mais, com gatilho e uma vela de intervalo): {h}/{n} leituras coincidiram com a direção da vela seguinte (empates e lacunas de horário excluídos quando há datas). Não é validação fora da amostra." if n else "Histórico insuficiente para verificar leituras passadas.")
             st.download_button("Baixar indicadores CSV",d.to_csv(index=False).encode("utf-8"),"analise_vera_ia.csv","text/csv")
 
 def fetch_public_snapshot(source, symbol, minutes):
@@ -1105,15 +1105,18 @@ elif page=="Monitor de mercado":
                 closed=raw["closed"]  # immutable request-time closed set
                 d,calculation_error=snapshot["calculations"][symbol]
                 if calculation_error: raise ValueError(calculation_error)
-                _,score,_=assessment(d)
+                technical_label,score,technical_votes=assessment(d)
                 last_start=d.datetime.iloc[-1]
                 reading_now=pd.Timestamp.now(tz="UTC")
-                direction,expiry=alert_direction(score,last_start,minutes,reading_now,queued=bool(queued))
+                direction,expiry=alert_direction(score if technical_label!="AGUARDAR" else 0,last_start,minutes,reading_now,queued=bool(queued))
                 active=expiry is not None
                 target=last_start+pd.Timedelta(minutes=minutes)
                 stamp=target.tz_convert(BRASIL)
-                monitor_observe(history,source,symbol,minutes,closed,score if direction!="AGUARDAR" else 0,reading_now)
+                created=monitor_observe(history,source,symbol,minutes,closed,score if direction!="AGUARDAR" else 0,reading_now)
                 record=history.get((source,symbol,minutes,target))
+                if created and record is not None:
+                    record["Gatilho"]=trigger_description(technical_votes,direction)
+                    record["Confluências possíveis"]=TOTAL_CONFLUENCES
                 # If the provider revises the candle, do not present a contradictory alert as the original reading.
                 if record and direction!="AGUARDAR" and (direction!=record["Leitura"] or abs(record.get("Confluência",0))<MIN_CONFLUENCE):
                     direction="AGUARDAR"
@@ -1144,7 +1147,7 @@ elif page=="Monitor de mercado":
                         opening_signals[symbol]=record["Aviso de abertura UTC"]
                 state="Dados recentes da fonte" if active else "Vela desatualizada / aguarde nova consulta"
                 if queued: state="Aguardando atualização do fornecedor"
-                rows.append({"Ativo":symbol,"Ordem técnica":abs(score) if active else -1,"Dados":state,"Leitura":LABELS[direction],"Leitura registrada (Brasília)":timing["recorded"] if timing else "—","Abertura da vela alvo (Brasília)":timing["opening"] if timing else "—","Fim da vela alvo (Brasília)":timing["closing"] if timing else "—","Atraso após abertura":timing["delay"] if timing else "—","Última vela (Brasília)":stamp.strftime("%d/%m %H:%M"),"Confluência":f"{score:+d}/4" if active else "—"})
+                rows.append({"Ativo":symbol,"Ordem técnica":abs(score) if active else -1,"Dados":state,"Leitura":LABELS[direction],"Leitura registrada (Brasília)":timing["recorded"] if timing else "—","Abertura da vela alvo (Brasília)":timing["opening"] if timing else "—","Fim da vela alvo (Brasília)":timing["closing"] if timing else "—","Atraso após abertura":timing["delay"] if timing else "—","Última vela (Brasília)":stamp.strftime("%d/%m %H:%M"),"Confluência":f"{score:+d}/{TOTAL_CONFLUENCES}" if active else "—"})
                 details[symbol]=(d,active,direction,expiry)
             except ValueError as e:
                 rows.append({"Ativo":symbol,"Dados":str(e),"Leitura":"AGUARDAR · INDISPONÍVEL","Leitura registrada (Brasília)":"—","Abertura da vela alvo (Brasília)":"—","Fim da vela alvo (Brasília)":"—","Atraso após abertura":"—","Última vela (Brasília)":"—","Confluência":"—","Ordem técnica":-1})
@@ -1212,6 +1215,10 @@ elif page=="Monitor de mercado":
                     if row["Fim da vela alvo (Brasília)"]!="—":
                         st.caption("Vela-alvo: "+row["Abertura da vela alvo (Brasília)"]+" — "+row["Fim da vela alvo (Brasília)"])
                         st.caption("Registro: "+row["Leitura registrada (Brasília)"]+" · "+row["Atraso após abertura"]+" após abertura. Não é hora de entrada.")
+                        if direction in ("CALL","PUT") and expiry is not None:
+                            signal=history.get((source,selected,minutes,expiry-pd.Timedelta(minutes=minutes)),{})
+                            if signal.get("Gatilho"):
+                                st.caption(signal["Gatilho"]+f" · {abs(signal['Confluência'])}/{signal['Confluências possíveis']}")
                     elif not active:
                         st.caption(str(row["Dados"]))
                     if expiry is not None and active:
@@ -1419,7 +1426,7 @@ elif page=="Simulador de opções binárias":
             elif label=="VIÉS DE ALTA": st.success("COMPRA AGORA (CALL) · SIMULAÇÃO")
             elif label=="VIÉS DE BAIXA": st.error("VENDA AGORA (PUT) · SIMULAÇÃO")
             else: st.warning("AGUARDAR")
-            st.caption(f"Confluência: {score:+d}/4 · Não é probabilidade")
+            st.caption(f"Confluência: {score:+d}/{TOTAL_CONFLUENCES} · Não é probabilidade")
             st.divider()
             st.markdown("**Qual será a direção da próxima vela?**")
             if remaining:
@@ -1510,7 +1517,11 @@ elif page=="Administração" and is_admin:
 
 else:
     hero("Metodologia","Entenda os indicadores e os limites de cada leitura.")
-    st.markdown("""**EMA 9 e 21:** relação entre tendências de curto e médio prazo.
+    st.markdown("""**Rompimento:** fechamento acima da máxima ou abaixo da mínima das 20 velas fechadas anteriores.
+
+**Cruzamento das EMAs 9 e 21:** inversão atual da relação entre as duas médias; apenas estarem alinhadas não é um cruzamento.
+
+**Preço e corpo da vela:** fechamento acima/abaixo de ambas as EMAs e corpo direcional de pelo menos 50% da amplitude da vela são duas confirmações adicionais.
 
 **MACD:** compara a diferença entre médias exponenciais com sua linha de sinal.
 
@@ -1518,8 +1529,9 @@ else:
 
 **Bandas de Bollinger:** mostram dispersão do preço em torno da média.
 
-A leitura soma quatro critérios com pesos iguais. Não é ChatGPT, não é um modelo treinado, não calcula confiança probabilística e não prevê com certeza a próxima vela. Dados antigos ou indisponíveis não geram leituras atuais. O app não executa operações reais nem acessa contas de corretoras. O simulador trabalha com pontos fictícios, cenários sintéticos ou CSVs históricos próprios.""")
+A leitura exige pelo menos quatro dos seis critérios na mesma direção e um gatilho de rompimento ou cruzamento. Gatilhos conflitantes bloqueiam a leitura. As confirmações são relacionadas entre si, não evidências independentes. As bandas são apenas contexto visual e não entram na pontuação. Não é ChatGPT, não é um modelo treinado, não calcula confiança probabilística e não prevê com certeza a próxima vela. Dados antigos ou indisponíveis não geram leituras atuais. O app não executa operações reais nem acessa contas de corretoras. O simulador trabalha com pontos fictícios, cenários sintéticos ou CSVs históricos próprios.""")
     st.warning("Opções binárias envolvem risco elevado de perda. Use este terminal apenas para estudo e testes em demonstração.")
     st.caption("Fonte de dados: Kraken, biquote ou Twelve Data, conforme seleção e direitos de acesso.")
 st.divider()
 st.caption("V.E.R.A IA · Análise educacional e treino. Sem execução de operações reais.")
+
