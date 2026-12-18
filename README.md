@@ -1,4 +1,4 @@
-# V.E.R.A IA · Versão 4.0
+# V.E.R.A IA · Versão 4.1
 
 Painel educacional de análise técnica com login privado, aprovação administrativa, monitor multiativo e arquivos CSV. Não é um modelo preditivo treinado nem executa operações.
 
@@ -56,3 +56,7 @@ Foram adicionados testes de interface Streamlit com autenticação e fontes simu
 ## Interface simplificada v4.0
 
 O menu principal apresenta Analisar mercado, Treinar (demo), Importar histórico, Como funciona e, para o administrador, Usuários. Na análise, selecione mercado, tempo da vela e ativos. Criptomoedas usam Kraken por padrão quando permitida; os outros mercados usam Twelve Data. É possível escolher outra fonte de criptomoedas, ativar sons, incluir símbolos personalizados e consultar o catálogo completo em Configurações avançadas. A tela mostra um resumo com alta (CALL), baixa (PUT) ou aguardar, estado dos dados, horário da vela-alvo e gráfico do ativo selecionado. Tabelas completas, indicadores e histórico ficam recolhidos. A atualização manual continua disponível e a atualização automática é opcional, respeitando a cota. Tela lado a lado reduz a largura e o gráfico; o treino possui um botão de início direto e configurações opcionais. O endereço da publicação, contas, permissões, fontes e regras de análise permanecem os mesmos.
+
+
+## Velas em formação v4.1
+A atualização automática começa ativada (pode ser desligada). O gráfico mostra dados reais da vela atual, em traço separado, apenas se a fonte retornar OHLC do intervalo atual. Kraken: consulta aproximadamente a cada 15 segundos. Twelve Data: histórico aproximadamente a cada minuto quando há um ativo, ou a cada cinco minutos em listas; quando necessário, consulta adicional /quote para o ativo do gráfico aproximadamente uma vez por minuto. O timestamp de abertura do intervalo e o último horário informado devem pertencer à vela em formação; mercado fechado, resposta inválida ou vela vencida não geram uma vela provisória. A cota compartilhada permanece 6/min e 720/24h, incluindo catálogo, histórico e cotação; fontes podem impor restrições antes disso. Não é feed tick a tick nem sincronização com corretoras. A data de consulta é a hora da solicitação, não necessariamente a hora do negócio. Sem dado atual, mostra somente velas fechadas. Indicadores, alertas e histórico de acerto nunca usam a vela parcial, que não é promovida a fechada por passar do tempo.
