@@ -923,7 +923,7 @@ elif page=="Monitor de mercado":
         st.info("Escolha pelo menos um ativo no menu lateral para analisar.")
         st.stop()
     streaming_allowed=auto and (source in ("Kraken","biquote") or any(s in TWELVE_TRIAL for s in symbols))
-    @st.fragment(run_every=(None if not auto else 20 if source in ("Kraken","biquote") else 30))
+    @st.fragment(run_every=(None if not auto else 5 if source in ("Kraken","biquote") else 15))
     def monitor():
         # Callbacks execute before a fragment rerun. Process a click before
         # fetching data or rebuilding alert widgets (which may expire).
@@ -960,7 +960,7 @@ elif page=="Monitor de mercado":
         if "monitor_last_raw" not in st.session_state:
             st.session_state.monitor_last_raw={}
         last_raw=st.session_state.monitor_last_raw
-        signature=(source,minutes,tuple(symbols),"v45")
+        signature=(source,minutes,tuple(symbols),"v46")
         snapshot=st.session_state.get("monitor_snapshot")
         # Faster chart rendering must not increase REST requests or quota.
         cycle_now=pd.Timestamp.now(tz="UTC")
