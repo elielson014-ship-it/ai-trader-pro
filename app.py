@@ -263,6 +263,38 @@ def chart(d, title, compact=False, target_zone=None, forming=None, minutes=None,
         "responsive":True,
     })
 
+def automatic_levels(d):
+    """Conservative swing levels from closed bars only, for visual context."""
+    import numpy as np
+    if d is None or len(d)<18 or "datetime" not in d.columns: return {"support":[],"resistance":[],"lta":[],"ltb":[]}
+    x=d.tail(90).reset_index(drop=True)
+    hi=x.high.to_numpy(dtype=float);lo=x.low.to_numpy(dtype=float)
+    piv_hi=[i for i in range(3,len(x)-3) if hi[i]>=max(hi[i-3:i]) and hi[i]>max(hi[i+1:i+4])]
+    piv_lo=[i for i in range(3,len(x)-3) if lo[i]<=min(lo[i-3:i]) and lo[i]<min(lo[i+1:i+4])]
+    scale=float(np.nanmedian(x.high-x.low))
+    if not np.isfinite(scale) or scale<=0: scale=max(float(x.close.iloc[-1])*0.0001,1e-9)
+    def levels(points,values):
+        groups=[]
+        for i in reversed(points):
+            v=float(values[i])
+            if not np.isfinite(v):continue
+            if all(abs(v-g)>scale*0.75 for g in groups):groups.append(v)
+            if len(groups)==2:break
+        return groups
+    def trend(points,values,rising):
+        if len(points)<2:return []
+        # Prefer two recent swings in the correct direction, not arbitrary endpoints.
+        for j in range(len(points)-1,0,-1):
+            b=points[j]
+            for k in range(j-1,max(-1,j-8),-1):
+                a=points[k]
+                if (values[b]>values[a])==rising and values[b]!=values[a]:
+                    return [{"time":int(pd.Timestamp(x.datetime.iloc[z]).timestamp()),"value":float(values[z])} for z in (a,b)]
+        return []
+    return {"support":levels(piv_lo,lo),"resistance":levels(piv_hi,hi),
+            "lta":trend(piv_lo,lo,True),"ltb":trend(piv_hi,hi,False)}
+
+
 def broker_chart(d, symbol, minutes, forming=None, source=None):
     import json
     import streamlit.components.v1 as components
@@ -271,6 +303,7 @@ def broker_chart(d, symbol, minutes, forming=None, source=None):
     bars=bars.dropna(subset=["datetime","open","high","low","close"]).sort_values("datetime").drop_duplicates("datetime",keep="last")
     data=[{"time":int(pd.Timestamp(r.datetime).timestamp()),"open":float(r.open),"high":float(r.high),"low":float(r.low),"close":float(r.close)} for r in bars.itertuples()]
     if not data: return False
+    levels=automatic_levels(d)
     html="""<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"><style>
 *{box-sizing:border-box}html,body{margin:0;height:100%;background:#090f1b;color:#d6e4f3;font-family:Arial,sans-serif;overflow:hidden}
 #terminal{display:flex;height:100%;width:100%}#tools{width:43px;flex-shrink:0;background:#0b1524;border-right:1px solid #1b2c40;display:flex;flex-direction:column;align-items:center;padding-top:15px;gap:17px}
@@ -287,7 +320,7 @@ def broker_chart(d, symbol, minutes, forming=None, source=None):
 <div id="side"><h3>Monitor de mercado</h3><div class="box"><div class="muted">Preço da última amostra</div><div class="value" id="price">—</div></div><div class="box"><div class="muted">Tempo restante da vela</div><div class="value" id="remaining">—</div></div><div class="box"><div class="muted">Horário Brasília</div><div class="value" id="time">—</div></div><div class="source">Fonte externa autorizada. Não sincronizado com a Hiove. Sem ordens de compra ou venda.</div></div></div>
 <script src="https://unpkg.com/lightweight-charts@4.2.3/dist/lightweight-charts.standalone.production.js"></script>
 <script>
-const data=__DATA__, period=__PERIOD__;
+const data=__DATA__, period=__PERIOD__, levels=__LEVELS__;
 const last=data[data.length-1];
 document.getElementById('price').textContent=last.close.toLocaleString('en-US',{maximumFractionDigits:8});
 function clockTick(){
@@ -308,7 +341,18 @@ if(window.LightweightCharts){
  crosshair:{mode:LightweightCharts.CrosshairMode.Normal},
  handleScroll:{mouseWheel:true,pressedMouseMove:true},handleScale:{mouseWheel:true,pinch:true}});
  const candles=chart.addCandlestickSeries({upColor:'#00e69b',downColor:'#ff303c',borderUpColor:'#00e69b',borderDownColor:'#ff303c',wickUpColor:'#00e69b',wickDownColor:'#ff303c',priceLineVisible:true});
- candles.setData(data);chart.timeScale().setVisibleLogicalRange({from:Math.max(0,data.length-48),to:data.length+4});
+ candles.setData(data);
+ const lineStyles=LightweightCharts.LineStyle;
+ for(const value of levels.support){candles.createPriceLine({price:value,color:'#2dd4bf',lineWidth:1,lineStyle:lineStyles.Dashed,axisLabelVisible:true,title:'SUPORTE'});}
+ for(const value of levels.resistance){candles.createPriceLine({price:value,color:'#fb923c',lineWidth:1,lineStyle:lineStyles.Dashed,axisLabelVisible:true,title:'RESISTÊNCIA'});}
+ function drawTrend(points,color,title){
+   if(!points||points.length!==2)return;
+   const series=chart.addLineSeries({color:color,lineWidth:2,lineStyle:lineStyles.Solid,priceLineVisible:false,lastValueVisible:false,crosshairMarkerVisible:false,title:title});
+   series.setData(points);
+ }
+ drawTrend(levels.lta,'#2dd4bf','LTA');
+ drawTrend(levels.ltb,'#f472b6','LTB');
+ chart.timeScale().setVisibleLogicalRange({from:Math.max(0,data.length-48),to:data.length+4});
  document.getElementById('zoomIn').onclick=()=>chart.timeScale().applyOptions({barSpacing:Math.min(55,chart.timeScale().options().barSpacing*1.3)});
  document.getElementById('zoomOut').onclick=()=>chart.timeScale().applyOptions({barSpacing:Math.max(3,chart.timeScale().options().barSpacing/1.3)});
  document.getElementById('reset').onclick=()=>chart.timeScale().scrollToRealTime();
@@ -410,7 +454,7 @@ if(window.LightweightCharts){
  new ResizeObserver(()=>chart.resize(root.clientWidth,root.clientHeight)).observe(root);
 }else{document.getElementById('clock').textContent='Biblioteca do gráfico indisponível.'}
 </script></body></html>"""
-    html=html.replace("__DATA__",json.dumps(data,separators=(",",":"))).replace("__BIQUOTE__","true" if source=="biquote" else "false").replace("__KRAKEN__","true" if source=="Kraken" and symbol in KRAKEN else "false").replace("__SYMBOL__",symbol if source in ("Kraken","biquote") else "").replace("__MINUTES__",str(minutes)).replace("__PERIOD__",str(minutes*60)).replace("__LABEL__",symbol.replace("<","").replace(">","")[:30]+" · M"+str(minutes)+" · Fonte externa (não Hiove)").replace("__COUNT__",str(len(data)))
+    html=html.replace("__LEVELS__",json.dumps(levels,separators=(",",":"))).replace("__DATA__",json.dumps(data,separators=(",",":"))).replace("__BIQUOTE__","true" if source=="biquote" else "false").replace("__KRAKEN__","true" if source=="Kraken" and symbol in KRAKEN else "false").replace("__SYMBOL__",symbol if source in ("Kraken","biquote") else "").replace("__MINUTES__",str(minutes)).replace("__PERIOD__",str(minutes*60)).replace("__LABEL__",symbol.replace("<","").replace(">","")[:30]+" · M"+str(minutes)+" · Fonte externa (não Hiove)").replace("__COUNT__",str(len(data)))
     components.html(html,height=590,scrolling=False)
     return True
 
