@@ -87,8 +87,12 @@ def fetch_forex_catalog(api_key):
     return parse_forex_catalog(get_json("https://api.twelvedata.com/forex_pairs", params))
 
 def normalize(raw, require_time=False):
+    if not isinstance(raw, pd.DataFrame):
+        raise ValueError("Tabela de velas inválida.")
     d = raw.copy()
     d.columns = [str(c).strip().lower() for c in d.columns]
+    if d.columns.duplicated().any():
+        raise ValueError("Colunas duplicadas no histórico de velas.")
     missing = [c for c in OHLC if c not in d.columns]
     if missing:
         raise ValueError("Colunas ausentes: " + ", ".join(missing))
@@ -106,25 +110,32 @@ def normalize(raw, require_time=False):
             d["datetime"] = pd.to_datetime(vals, utc=True, errors="coerce", format="mixed")
         if d["datetime"].notna().all():
             d = d.sort_values("datetime").drop_duplicates("datetime", keep="last")
-        elif require_time:
-            raise ValueError("A fonte retornou horários inválidos.")
         else:
-            d = d.drop(columns=["datetime"])
+            # A supplied but invalid timestamp must not silently become an ordered, undated CSV.
+            raise ValueError("Horários inválidos no histórico de velas.")
     elif require_time:
         raise ValueError("A fonte não retornou horários.")
     return d.reset_index(drop=True)
 
 def candles_from_kraken(payload):
+    if not isinstance(payload, dict):
+        raise ValueError("Resposta inesperada da Kraken.")
     if payload.get("error"):
         raise ValueError("Kraken não retornou o ativo solicitado.")
     result = payload.get("result", {})
+    if not isinstance(result, dict):
+        raise ValueError("Resposta inesperada da Kraken.")
     data = next((v for k,v in result.items() if k != "last" and isinstance(v, list)), [])
     if not data:
         raise ValueError("Sem velas nesta fonte.")
+    if any(not isinstance(row,(list,tuple)) or len(row)!=8 for row in data):
+        raise ValueError("Formato de velas inesperado da Kraken.")
     df = pd.DataFrame(data, columns=["timestamp","open","high","low","close","vwap","volume","count"])
     return normalize(df, True)
 
 def candles_from_twelve(payload):
+    if not isinstance(payload, dict):
+        raise ValueError("Resposta inesperada da Twelve Data.")
     if payload.get("status") == "error" or not payload.get("values"):
         code = payload.get("code")
         if str(code) == "429":
@@ -132,6 +143,8 @@ def candles_from_twelve(payload):
         if str(code) in ("401", "403"):
             raise ValueError("Chave inválida ou ativo não incluído no plano contratado.")
         raise ValueError("Ativo indisponível na fonte ou no seu plano.")
+    if not isinstance(payload["values"],list) or any(not isinstance(row,dict) for row in payload["values"]):
+        raise ValueError("Formato de velas inesperado da Twelve Data.")
     return normalize(pd.DataFrame(payload["values"]), True)
 
 def fetch_market(symbol, minutes, source, api_key=""):
@@ -184,7 +197,7 @@ def assessment(d):
     score=sum(votes.values())
     return ("VIÉS DE ALTA" if score>=3 else "VIÉS DE BAIXA" if score<=-3 else "AGUARDAR"), score, votes
 
-def historical_check(d):
+def historical_check(d, minutes=None):
     # Each reading uses only indicators available on the prior candle.
     up= (d["EMA 9"]>d["EMA 21"]).astype(int)-(d["EMA 9"]<d["EMA 21"]).astype(int)
     mac=(d.MACD>d["Sinal MACD"]).astype(int)-(d.MACD<d["Sinal MACD"]).astype(int)
@@ -193,6 +206,8 @@ def historical_check(d):
     score=up+mac+r+p
     next_move=np.sign(d.close.shift(-1)-d.open.shift(-1))
     active=(score.abs()>=3)&next_move.notna()&(next_move!=0)&(np.arange(len(d))>=34)
+    if minutes is not None and "datetime" in d.columns:
+        active &= (d.datetime.shift(-1)-d.datetime)==pd.Timedelta(minutes=minutes)
     counts=int(active.sum())
     hits=int((active&(np.sign(score)==next_move)).sum())
     return hits, counts
