@@ -54,11 +54,12 @@ def candle_direction(row):
     return 'CALL' if row['close'] > row['open'] else 'PUT' if row['close'] < row['open'] else 'EMPATE'
 
 
-def replay_reading(replay):
-    label, score, votes = assessment(visible(replay))
-    if replay['observations'] and replay['observations'][-1]['Leitura'] in ('CALL', 'PUT'):
-        label = 'AGUARDAR'
-    return label, score, votes
+def replay_reading(replay, *, with_raw=False):
+    raw_label, score, votes = assessment(visible(replay))
+    # On an older replay, conservatively require a new neutral observation.
+    locked=replay.get('signal_locked',any(r['Leitura'] in ('CALL','PUT') for r in replay['observations']))
+    label='AGUARDAR' if locked else raw_label
+    return (label,score,votes,raw_label) if with_raw else (label,score,votes)
 
 
 def advance(replay):
@@ -66,8 +67,13 @@ def advance(replay):
     cursor = replay['cursor']
     if cursor >= len(replay['data']):
         return
-    label, score, _ = replay_reading(replay)
+    label, score, _, raw_label = replay_reading(replay,with_raw=True)
     prediction = 'CALL' if label == 'VIÉS DE ALTA' else 'PUT' if label == 'VIÉS DE BAIXA' else 'AGUARDAR'
+    # The raw setup, not a cooldown-suppressed label, can release the lock.
+    if raw_label=='AGUARDAR':
+        replay['signal_locked']=False
+    elif prediction in ('CALL','PUT'):
+        replay['signal_locked']=True
     row = replay['data'].iloc[cursor]
     actual = candle_direction(row)
     result = 'Sem leitura direcional' if prediction == 'AGUARDAR' else 'Empate' if actual == 'EMPATE' else 'Acerto' if actual == prediction else 'Erro'
@@ -89,7 +95,7 @@ def rate(rows, field='Avaliação'):
     return hits, hits + misses
 
 
-def monitor_observe(history, source, symbol, minutes, candles, score, now, changed=None, qualified=None):
+def monitor_observe(history, source, symbol, minutes, candles, score, now, changed=None, qualified=None, neutral_closed=None):
     """Evaluate only exact subsequent closed candle; do not backfill predictions."""
     if candles.empty:
         return False
@@ -97,27 +103,45 @@ def monitor_observe(history, source, symbol, minutes, candles, score, now, chang
     latest = candles.datetime.iloc[-1]
     matching = (source, symbol, minutes)
     closed = {row.datetime: row for row in candles.itertuples()}
+    target = latest + step
+    last_key=None
     for key, item in history.items():
-        if key[:3] != matching or item['Avaliação'] not in ('Pendente','Sem vela correspondente'):
+        if key[:3] != matching:
             continue
-        target = item['target']
-        if target in closed and target + step <= now:
-            actual = candle_direction({'open': closed[target].open, 'close': closed[target].close})
+        if key[3]<target and (last_key is None or key[3]>last_key[3]):
+            last_key=key
+        if item['Avaliação'] not in ('Pendente','Sem vela correspondente'):
+            continue
+        evaluated = item['target']
+        if evaluated in closed and evaluated + step <= now:
+            actual = candle_direction({'open': closed[evaluated].open, 'close': closed[evaluated].close})
             item['Direção observada'] = actual
             item['Avaliação'] = 'Empate' if actual == 'EMPATE' else 'Acerto' if actual == item['Leitura'] else 'Erro'
             if changed is not None: changed.add(key)
-        elif latest > target and item['Avaliação']=='Pendente':
+        elif latest > evaluated and item['Avaliação']=='Pendente':
             item['Avaliação'] = 'Sem vela correspondente'
             if changed is not None: changed.add(key)
-    target = latest + step
+    # Store the first genuine neutral candle after that specific signal.
+    # It may be discovered in subsequent confirmed provider history, but a
+    # queue, missing candle or merely suppressed alert never counts as neutral.
+    last=history.get(last_key) if last_key is not None else None
+    if last is not None and neutral_closed is not None and not pd.isna(neutral_closed):
+        if (neutral_closed in closed and last_key[3]<=neutral_closed<=latest
+            and neutral_closed+step<=now
+            and (last.get('Rearme UTC') is None or neutral_closed<last['Rearme UTC'])):
+            last['Rearme UTC']=neutral_closed
+            if changed is not None: changed.add(last_key)
     key = (*matching, target)
     # If the target has already closed, don't issue a belated reading.
     allowed=abs(score)>=MIN_CONFLUENCE if qualified is None else bool(qualified) and score!=0
     if not allowed or not target <= now < target + step or key in history:
         return False
-    # One whole candle without another reading, independently for each source/asset/period.
-    if (*matching, target - step) in history:
-        return False
+    # Require an intervening neutral closed bar after the previous signal,
+    # not merely passage of time or a change to the opposite direction.
+    if last is not None:
+        reset=last.get('Rearme UTC')
+        if target-last_key[3]<=step or reset is None or not last_key[3]<=reset<latest:
+            return False
     history[key] = {'Fonte': source, 'Ativo': symbol, 'Minutos': minutes,
                     'target': target, 'Registro UTC': now, 'Vela avaliada UTC': target,
                     'Leitura': 'CALL' if score > 0 else 'PUT', 'Confluência': score,
