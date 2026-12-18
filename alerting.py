@@ -2,14 +2,15 @@
 import pandas as pd
 
 MIN_CONFLUENCE = 4
-TOTAL_CONFLUENCES = 6
+TOTAL_CONFLUENCES = 7
+CURRENT_RULE = "5.0"
 
 LABELS = {'CALL': 'COMPRA (CALL) · viés de alta',
           'PUT': 'VENDA (PUT) · viés de baixa',
           'AGUARDAR': 'AGUARDAR'}
 
 
-def alert_direction(score, last_closed_start, minutes, now, queued=False):
+def alert_direction(score, last_closed_start, minutes, now, queued=False, qualified=None):
     """Return direction and theoretical target close only for a current reading.
 
     A stale/queued quote never produces a new alert. This is a descriptive
@@ -22,7 +23,16 @@ def alert_direction(score, last_closed_start, minutes, now, queued=False):
     expires = target + step
     if not target <= now < expires:
         return 'AGUARDAR', None
-    return ('CALL' if score >= MIN_CONFLUENCE else 'PUT' if score <= -MIN_CONFLUENCE else 'AGUARDAR'), expires
+    allowed=abs(score)>=MIN_CONFLUENCE if qualified is None else bool(qualified) and score!=0
+    return ('CALL' if allowed and score>0 else 'PUT' if allowed and score<0 else 'AGUARDAR'), expires
+
+
+def valid_record(record):
+    score=abs(record.get("Confluência",0))
+    # Old records retain the eligibility of their original rule. The new
+    # level-based rule can register a confirmed trigger with fewer checks.
+    return score>=MIN_CONFLUENCE or (score>0 and record.get("Regra")==CURRENT_RULE)
+
 
 
 def target_timing(target, expires, recorded, now, timezone='America/Sao_Paulo'):
