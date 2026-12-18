@@ -20,6 +20,7 @@ from quota import MAX_WATCHLIST, RequestBudget, LocalQuotaWait
 from persistence import AccountStore, clean_preferences, pref_key, merge_history
 from streaming import LiveFeed, TWELVE_TRIAL
 from price_logic import price_logic
+from mobile_camera import show_camera_analysis
 from market import ProviderRateLimit, CATALOG, KRAKEN, INTERVALS, fetch_market, fetch_forex_catalog, closed_candles, freshness, indicators, assessment, historical_check, market_snapshot, forming_candle, fetch_twelve_quote, trigger_description, strong_confluence
 
 st.set_page_config(page_title="V.E.R.A IA", page_icon="🔮", layout="wide", initial_sidebar_state="expanded")
@@ -276,7 +277,7 @@ def monitor_pref(key, default):
 initialize_account_storage()
 
 def navigation_pages(admin):
-    names=["Visão geral","Monitor de mercado","Simulador de opções binárias","Análise CSV","Metodologia"]
+    names=["Visão geral","Monitor de mercado","Analisar gráfico por foto","Simulador de opções binárias","Análise CSV","Metodologia"]
     if admin: names.append("Administração")
     return names
 
@@ -292,7 +293,7 @@ with st.sidebar:
     st.markdown('<div class="vera-nav-label">Menu</div>',unsafe_allow_html=True)
     page=st.radio("Navegação",pages,index=None if "vera_navigation" in st.session_state else 0,key="vera_navigation",label_visibility="collapsed",
         format_func=lambda name: {
-            "Visão geral":"⌂  Visão geral","Monitor de mercado":"↗  Mercado ao vivo",
+            "Visão geral":"⌂  Visão geral","Monitor de mercado":"↗  Mercado ao vivo","Analisar gráfico por foto":"📷  Analisar foto",
             "Simulador de opções binárias":"◇  Simulador","Análise CSV":"▤  Histórico CSV",
             "Metodologia":"?  Metodologia","Administração":"♙  Usuários"
         }[name],on_change=remember_monitor_settings)
@@ -1307,6 +1308,8 @@ tick();setInterval(tick,250);
     monitor()
     remember_monitor_settings()
 
+elif page=="Analisar gráfico por foto":
+    show_camera_analysis()
 elif page=="Simulador de opções binárias":
     hero("Treinar","Pratique a leitura da próxima vela sem utilizar dinheiro real.")
     st.markdown('<div class="demo-strip">● &nbsp; MODO DEMONSTRAÇÃO &nbsp; · &nbsp; SEM CORRETORA &nbsp; · &nbsp; PONTOS FICTÍCIOS</div>',unsafe_allow_html=True)
