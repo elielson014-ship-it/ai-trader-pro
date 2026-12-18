@@ -188,7 +188,7 @@ if st.session_state.get("analysis_owner") != str(user.id):
     for k in list(st.session_state.keys()):
         if pref_key(k) or k.startswith(("vera_storage_","vera_dirty_")) or k in (
             "demo_replay","demo_meta","monitor_history","monitor_last_raw","last_forex_catalog",
-            "monitor_snapshot","monitor_quote_v41","stream_auth_v43","vera_monitor_preferences","vera_logout_warning"):
+            "monitor_snapshot","monitor_quote_v41","stream_auth_v43","vera_monitor_preferences","vera_logout_warning","vera_chart_channel"):
             st.session_state.pop(k,None)
     st.session_state.analysis_owner=str(user.id)
 
@@ -495,8 +495,13 @@ def registered_signal_markers(history, source, symbol, minutes, bar_times):
     return sorted(marks,key=lambda m:m["time"])
 
 
-def broker_chart(d, symbol, minutes, forming=None, source=None, signal_history=None, overlays=False, auto=True, forming_time=None):
+def vera_component(directory,name):
     import streamlit.components.v1 as components
+    from pathlib import Path
+    return components.declare_component(name,path=str(Path(__file__).resolve().parent/directory))
+
+
+def broker_chart(d, symbol, minutes, forming=None, source=None, signal_history=None, overlays=False, auto=True, forming_time=None, bridge_channel=None):
     bars=pd.concat([d.tail(300),forming] if forming is not None and not forming.empty else [d.tail(300)],ignore_index=True)
     if "datetime" not in bars.columns: return False
     bars=bars.dropna(subset=["datetime","open","high","low","close"]).sort_values("datetime").drop_duplicates("datetime",keep="last")
@@ -514,18 +519,22 @@ def broker_chart(d, symbol, minutes, forming=None, source=None, signal_history=N
                 indicator_lines.append({"name":name,"color":color,"data":points})
     # A stable component key keeps the browser chart mounted while its
     # arguments (actual price data, indicators, and outcome markers) change.
-    from pathlib import Path
-    render=components.declare_component("vera_live_chart",path=str(Path(__file__).resolve().parent/"vera_chart"))
     confirmed=int(pd.Timestamp(d.datetime.iloc[-1]).timestamp())
     form_ms=int(pd.Timestamp(forming_time).timestamp()*1000) if forming_time is not None and not pd.isna(forming_time) else 0
-    render(data=data,markers=markers,indicators=indicator_lines,confirmed=confirmed,
+    payload=dict(data=data,markers=markers,indicators=indicator_lines,confirmed=confirmed,
            partial_at=form_ms,biquote=bool(auto and source=="biquote"),
            kraken=bool(auto and source=="Kraken" and symbol in KRAKEN),
            symbol=symbol,minutes=int(minutes),label=symbol[:30]+" · M"+str(minutes)+" · Fonte externa",
-           auto=bool(auto),default=None,key=f"vera_chart_{source}_{symbol}_{minutes}_{auto}")
+           auto=bool(auto))
+    if bridge_channel:
+        vera_component("vera_chart_bridge","vera_chart_bridge")(channel=bridge_channel,payload=payload,
+                       default=None,key="vera_chart_bridge_"+bridge_channel)
+    else:
+        vera_component("vera_chart","vera_live_chart")(**payload,default=None,
+                       key=f"vera_chart_{source}_{symbol}_{minutes}_{auto}")
     return True
 
-def detail(d,symbol, minutes, active=True, historic=False, compact=False, live_direction=None,target_zone=None, simple=False, forming=None, closing_at=None, chart_key=None, overlays=True, forming_sampled=False, source=None, signal_history=None, auto=True, forming_time=None):
+def detail(d,symbol, minutes, active=True, historic=False, compact=False, live_direction=None,target_zone=None, simple=False, forming=None, closing_at=None, chart_key=None, overlays=True, forming_sampled=False, source=None, signal_history=None, auto=True, forming_time=None, bridge_channel=None):
     a=d.iloc[-1]
     label,score,votes,confirmation=assessment(d,minutes,with_confirmation=True)
     label=label if active or historic else "AGUARDAR • DADOS ANTIGOS"
@@ -548,7 +557,7 @@ def detail(d,symbol, minutes, active=True, historic=False, compact=False, live_d
             col1.metric("Último fechamento",f"{a.close:.6g}")
             col2.metric("RSI 14",f"{a['RSI 14']:.1f}")
         def draw_analysis_chart():
-            if not (simple and broker_chart(d,symbol,minutes,forming=forming,source=source,signal_history=signal_history,overlays=overlays,auto=auto,forming_time=forming_time)):
+            if not (simple and broker_chart(d,symbol,minutes,forming=forming,source=source,signal_history=signal_history,overlays=overlays,auto=auto,forming_time=forming_time,bridge_channel=bridge_channel)):
                 chart(d.tail(120),symbol,compact=compact,target_zone=target_zone,forming=forming,
                       minutes=minutes,terminal=simple,overlays=overlays,closing_at=closing_at,chart_key=chart_key,forming_sampled=forming_sampled)
         if simple:
@@ -917,6 +926,30 @@ elif page=="Monitor de mercado":
         st.info("Escolha pelo menos um ativo no menu lateral para analisar.")
         st.stop()
     streaming_allowed=auto and (source in ("Kraken","biquote") or any(s in TWELVE_TRIAL for s in symbols))
+    # BiQuote uses a permanent browser chart and an invisible message bridge.
+    # The 2-second fragment no longer owns or redraws the chart element.
+    stable_chart=bool(auto and source=="biquote")
+    chart_channel=None
+    if stable_chart:
+        chart_symbol=st.session_state.get(chart_selection_key)
+        if chart_symbol not in symbols: chart_symbol=symbols[0]
+        identity=(str(user.id),source,chart_symbol,minutes)
+        channel_record=st.session_state.get("vera_chart_channel")
+        if not channel_record or channel_record["identity"]!=identity:
+            channel_record={"identity":identity,"channel":secrets.token_urlsafe(24)}
+            st.session_state.vera_chart_channel=channel_record
+        chart_channel=channel_record["channel"]
+        monitor_header=st.container(height=300,border=False)
+        graph_host=st.container()
+        chart_column,side_column=graph_host.columns([5.5,1.1],gap="small",vertical_alignment="top")
+        with chart_column:
+            with st.container(border=True):
+                vera_component("vera_chart","vera_live_chart")(mode="receive",channel=chart_channel,
+                    symbol=chart_symbol,minutes=minutes,label=chart_symbol+" · M"+str(minutes)+" · Fonte externa",
+                    auto=True,default=None,key="vera_chart_static_"+chart_channel)
+        side_host=side_column.empty()
+        technical_host=st.container()
+        table_host=st.container()
     @st.fragment(run_every=(None if not auto else BIQUOTE_MONITOR_SECONDS if source=="biquote" else 20 if source=="Kraken" else 30))
     def monitor():
         # Callbacks execute before a fragment rerun. Process a click before
@@ -935,12 +968,17 @@ elif page=="Monitor de mercado":
         else:
             auth_status=auth_record["status"]
         if auth_status not in ("admin","approved") or (auth_status!="admin" and not (SHARE_KRAKEN if source=="Kraken" else SHARE_TWELVE)):
+            if stable_chart:
+                with technical_host:
+                    vera_component("vera_chart_bridge","vera_chart_bridge")(channel=chart_channel,
+                        payload={"revoked":True},default=None,key="vera_chart_bridge_"+chart_channel)
+                side_host.empty()
             st.error("Acesso ao monitor indisponível."); return
         source_status,refresh=st.columns([2.4,1],vertical_alignment="center")
         manual=refresh.button("Atualizar análise",type="primary",width="stretch")
         status_host=st.container()
         reading_host=st.container()
-        chart_host=st.container()
+        chart_host=None if stable_chart else st.container()
         rows=[]
         details={}
         diagnostics={}
@@ -1186,8 +1224,11 @@ elif page=="Monitor de mercado":
                        and now<details[row["Ativo"]][3]]
         if portable:
             emit_portable_signals(details,opening_signals,source,minutes,auto)
-        if details:
-            requested=st.session_state.get(chart_selection_key,symbols[0])
+        selected=chart_symbol if stable_chart else None
+        if stable_chart and chart_symbol not in details:
+            reading_host.info(f"{chart_symbol} · aguardando velas válidas da fonte. O gráfico permanece na seleção atual.")
+        if details and (not stable_chart or chart_symbol in details):
+            requested=chart_symbol if stable_chart else st.session_state.get(chart_selection_key,symbols[0])
             selected=requested if requested in details else next(iter(details))
             if selected!=requested:
                 reading_host.warning(f"{requested} está sem dados válidos. Exibindo {selected} temporariamente; altere o ativo no menu lateral.")
@@ -1341,10 +1382,15 @@ tick();setInterval(tick,250);
             # Send fresh server samples as data, not as a replacement iframe.
             # The client reconciles its direct-feed samples with confirmed server bars.
             chart_partial=partial
-            chart_column,alerts_column=chart_host.columns([5.5,1.1],gap="small",vertical_alignment="top")
+            if stable_chart:
+                chart_column=technical_host
+            else:
+                chart_column,alerts_column=chart_host.columns([5.5,1.1],gap="small",vertical_alignment="top")
             with chart_column:
                 detail(d,selected,minutes,active,compact=compact,live_direction=direction,target_zone=zone,simple=True,forming=chart_partial,
-                       closing_at=closing_at,chart_key=f"terminal_{source}_{selected}_{minutes}_{compact}",overlays=overlays,source=source,forming_sampled=partial_sampled,signal_history=history,auto=auto,forming_time=partial_time)
+                       closing_at=closing_at,chart_key=f"terminal_{source}_{selected}_{minutes}_{compact}",overlays=overlays,source=source,forming_sampled=partial_sampled,signal_history=history,auto=auto,forming_time=partial_time,bridge_channel=chart_channel)
+        if stable_chart or details:
+            if stable_chart: alerts_column=side_host.container()
             with alerts_column:
                 # Keep chart placement stable, but hide the other-asset
                 # list unless a real opening alert is still valid.
@@ -1360,30 +1406,34 @@ tick();setInterval(tick,250);
                                       width="stretch",help="Abrir gráfico de "+asset,
                                       on_click=queue_chart_selection,args=(chart_pending_key,asset))
                             st.caption("Confluência "+alert_row["Confluência"]+" · até "+alert_row["Fim da vela alvo (Brasília)"])
-        if not details: st.caption("Leitura técnica, sem ordens de operação. Opções binárias têm alto risco.")
-        # The watchlist remains accessible without pushing the chart down.
-        if len(symbols)>1 or not details:
-            with st.expander("Leituras dos ativos"):
-                st.dataframe(overview,hide_index=True,width="stretch",height=min(390,36*(len(overview)+1)+3))
-        with st.expander("Tabela completa de leituras"):
-            st.dataframe(ranking,hide_index=True,width="stretch")
-        with st.expander("Histórico de leituras"):
-            records=[{k:v for k,v in item.items() if k!="target" and not k.startswith("_")} for item in history.values() if item["Fonte"]==source]
-            h,n=rate(records)
-            a,b,c=st.columns(3)
-            a.metric("Acertos observados",f"{h}/{n}")
-            b.metric("Taxa observada",f"{100*h/n:.1f}%" if n else "—")
-            c.metric("Pendentes",sum(r["Avaliação"]=="Pendente" for r in records))
-            st.caption("Compara a direção da vela seguinte exata (abertura × fechamento) com a leitura registrada antes do encerramento dessa vela; exclui empates e dados faltantes. Não simula preço de entrada, retorno ou acurácia futura. Atualize os mesmos ativos/períodos para obter resultados. O histórico é salvo por conta. Setas e resultados aparecem quando a vela correspondente estiver disponível no gráfico; registros mais antigos continuam aqui.")
-            if records:
-                history_frame=pd.DataFrame(sorted(records,key=lambda r:r["Registro UTC"],reverse=True))
-                st.dataframe(history_frame,hide_index=True,width="stretch")
-                st.download_button("Exportar histórico de leituras",history_frame.to_csv(index=False).encode("utf-8"),"leituras_monitor.csv","text/csv",key="monitor_export")
-            else: st.info("Nenhuma leitura direcional registrada ainda. Aguarde novas velas e mantenha a página aberta.")
+        with (table_host if stable_chart else nullcontext()):
+            if not details: st.caption("Leitura técnica, sem ordens de operação. Opções binárias têm alto risco.")
+            # The watchlist remains accessible without pushing the chart down.
+            if len(symbols)>1 or not details:
+                with st.expander("Leituras dos ativos"):
+                    st.dataframe(overview,hide_index=True,width="stretch",height=min(390,36*(len(overview)+1)+3))
+            with st.expander("Tabela completa de leituras"):
+                st.dataframe(ranking,hide_index=True,width="stretch")
+            with st.expander("Histórico de leituras"):
+                records=[{k:v for k,v in item.items() if k!="target" and not k.startswith("_")} for item in history.values() if item["Fonte"]==source]
+                h,n=rate(records)
+                a,b,c=st.columns(3)
+                a.metric("Acertos observados",f"{h}/{n}")
+                b.metric("Taxa observada",f"{100*h/n:.1f}%" if n else "—")
+                c.metric("Pendentes",sum(r["Avaliação"]=="Pendente" for r in records))
+                st.caption("Compara a direção da vela seguinte exata (abertura × fechamento) com a leitura registrada antes do encerramento dessa vela; exclui empates e dados faltantes. Não simula preço de entrada, retorno ou acurácia futura. Atualize os mesmos ativos/períodos para obter resultados. O histórico é salvo por conta. Setas e resultados aparecem quando a vela correspondente estiver disponível no gráfico; registros mais antigos continuam aqui.")
+                if records:
+                    history_frame=pd.DataFrame(sorted(records,key=lambda r:r["Registro UTC"],reverse=True))
+                    st.dataframe(history_frame,hide_index=True,width="stretch")
+                    st.download_button("Exportar histórico de leituras",history_frame.to_csv(index=False).encode("utf-8"),"leituras_monitor.csv","text/csv",key="monitor_export")
+                else: st.info("Nenhuma leitura direcional registrada ainda. Aguarde novas velas e mantenha a página aberta.")
         flush_account_state()
         if st.session_state.get("vera_storage_error"):
             st.caption("Histórico não sincronizado no momento. Mantenha o app aberto e tente sincronizar na sua conta.")
-    monitor()
+    if stable_chart:
+        with monitor_header: monitor()
+    else:
+        monitor()
     remember_monitor_settings()
 
 elif page=="Analisar gráfico por foto":
