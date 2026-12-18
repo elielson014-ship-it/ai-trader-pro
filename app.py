@@ -503,7 +503,7 @@ if page=="Monitor de mercado":
         st.info("Escolha pelo menos um ativo para analisar.")
         st.stop()
     streaming_allowed=auto and (source=="Kraken" or any(s in TWELVE_TRIAL for s in symbols))
-    @st.fragment(run_every=15 if streaming_allowed else 30)
+    @st.fragment(run_every=(2 if streaming_allowed and minutes==1 and len(symbols)==1 else 8 if streaming_allowed else 30))
     def monitor():
         # Keep the prior bounded permission recheck interval even with faster chart repaint.
         auth_key=(str(user.id),source)
@@ -632,7 +632,7 @@ if page=="Monitor de mercado":
                     details[asset]=(series,False,"AGUARDAR",None)
                     row.update({"Leitura":"AGUARDAR","Dados":"Vela-alvo encerrada; aguarde nova consulta","Ordem técnica":-1,"Confluência":"—","Abertura da vela alvo (Brasília)":"—","Fim da vela alvo (Brasília)":"—","Leitura registrada (Brasília)":"—","Atraso após abertura":"—"})
         new_readings=[(asset,direction) for asset,direction in new_readings if asset in details and details[asset][2]==direction]
-        cadence="histórico ~15 s" if source=="Kraken" else ("histórico ~1 min" if len(symbols)==1 else "histórico ~5 min (lista)")
+        cadence="histórico ~1 min; fluxo ~2 s em M1 com um ativo" if source=="Kraken" else ("histórico ~1 min" if len(symbols)==1 else "histórico ~5 min (lista)")
         source_status.caption(f"{source} · {'Atualização automática '+cadence if auto else 'Atualização manual'} · Brasília")
         if auto and source=="Twelve Data":
             st.caption("Consultas automáticas consomem a cota gratuita. Desative quando não estiver acompanhando.")
@@ -727,6 +727,8 @@ tick();setInterval(tick,250);
                         live_bar=None
                 else:
                     live_bar=None
+            if minutes==1 and auto and live_bar is None:
+                st.caption("M1: aguardando transmissão de preço recente. O gráfico não inventa velas quando a fonte não envia atualizações.")
             with price_slot:
                 if partial is not None:
                     st.metric("Último preço recebido · vela em formação",f"{partial.close.iloc[-1]:.8g}")
