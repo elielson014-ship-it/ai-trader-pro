@@ -337,10 +337,39 @@ if(window.LightweightCharts){
      });
      connection.onreconnecting(()=>{status.textContent='Reconectando biquote…';status.style.color='#f0c77a'});
      connection.onreconnected(async()=>{try{await connection.invoke('Subscribe',[sym])}catch(e){}});
-     try{await connection.start();await connection.invoke('Subscribe',[sym]);status.textContent='Conectado · aguardando preços'}catch(e){status.textContent='Fluxo biquote indisponível'}
+     try{await connection.start();await connection.invoke('Subscribe',[sym]);status.textContent='Conectado · aguardando preços'}catch(e){status.textContent='SignalR indisponível · consultando REST'}
    };
-   script.onerror=()=>{status.textContent='Biblioteca de transmissão indisponível'};
+   script.onerror=()=>{status.textContent='SignalR indisponível · consultando REST'};
    document.head.appendChild(script);
+   // Independent REST fallback when SignalR negotiation is blocked by the browser.
+   // Only render provider-confirmed fresh quotes, never extrapolated candles.
+   let restBusy=false;
+   async function pollQuote(){
+     if(disposed||restBusy||lastTickAt&&Date.now()-lastTickAt<6000)return;
+     restBusy=true;
+     try{
+       const response=await fetch('https://biquote.io/api/'+encodeURIComponent(sym)+'?allowStale=false',{cache:'no-store'});
+       if(!response.ok)throw Error('HTTP '+response.status);
+       const tick=await response.json();
+       const price=Number(tick.mid),ts=Date.parse(tick.timestamp);
+       const age=Date.now()-ts;
+       if(tick.marketState!=='open'||tick.stale===true||!Number.isFinite(ts)||age< -30000||age>15000||!Number.isFinite(price)||price<=0){
+         status.textContent='Sem cotação recente · mercado fechado ou atrasado';
+         status.style.color='#f0c77a';return;
+       }
+       const t=Math.floor(ts/1000/period)*period;
+       if(t<last.time)return;
+       const bar=t===last.time?{time:t,open:last.open,high:Math.max(last.high,price),low:Math.min(last.low,price),close:price}:{time:t,open:price,high:price,low:price,close:price};
+       candles.update(bar);Object.assign(last,bar);lastTickAt=Date.now();
+       document.getElementById('price').textContent=price.toLocaleString('en-US',{maximumFractionDigits:8});
+       status.textContent='● biquote REST · preço recente';status.style.color='#26c998';
+     }catch(e){
+       status.textContent='biquote sem transmissão · '+String(e.message||'falha de rede').slice(0,48);
+       status.style.color='#f0c77a';
+     }finally{restBusy=false}
+   }
+   setInterval(pollQuote,3000);
+   setTimeout(pollQuote,1200);
    setInterval(()=>{if(!disposed&&lastTickAt&&Date.now()-lastTickAt>15000){status.textContent='Sem preços recentes · aguardando';status.style.color='#f0c77a'}},3000);
    window.addEventListener('pagehide',()=>{disposed=true;if(connection)connection.stop().catch(()=>{})});
  }
