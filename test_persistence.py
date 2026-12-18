@@ -77,6 +77,25 @@ class PersistenceTest(unittest.TestCase):
         self.assertEqual(history[self.key]["Avaliação"],"Acerto")
         self.assertEqual(history[self.key]["Aviso de abertura UTC"],self.t)
         self.assertEqual(len(history),1)
+    def test_rearm_survives_login_and_stale_tab_cannot_erase_it(self):
+        storage=FakeStorage(); uid=uuid4()
+        step=pd.Timedelta(minutes=5)
+        first=AccountStore(storage,uid)
+        first.save(self.prefs,self.history)
+        prefs,h=first.load()
+        neutral=pd.DataFrame({"datetime":[self.t],"open":[1.0],"close":[1.1]})
+        dirty=set()
+        monitor_observe(h,"Kraken","BTC/USD",5,neutral,0,self.t+step,dirty,neutral_closed=self.t)
+        self.assertEqual(dirty,{self.key})
+        first.save({},h)
+        AccountStore(storage,uid).save({},self.history) # stale tab
+        _,restored=AccountStore(storage,uid).load()
+        self.assertEqual(restored[self.key]["Rearme UTC"],self.t)
+        next_bar=pd.DataFrame({"datetime":[self.t+step],"open":[1.1],"close":[1.2]})
+        self.assertTrue(monitor_observe(restored,"Kraken","BTC/USD",5,next_bar,4,self.t+2*step))
+        # It must lock again after the new signal.
+        next_bar["datetime"]=self.t+2*step
+        self.assertFalse(monitor_observe(restored,"Kraken","BTC/USD",5,next_bar,4,self.t+3*step))
     def test_failure_does_not_overwrite_and_public_bucket_rejected(self):
         storage=FakeStorage()
         store=AccountStore(storage,uuid4()); store.save(self.prefs,self.history)
