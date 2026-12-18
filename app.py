@@ -313,6 +313,37 @@ if(window.LightweightCharts){
  document.getElementById('zoomOut').onclick=()=>chart.timeScale().applyOptions({barSpacing:Math.max(3,chart.timeScale().options().barSpacing/1.3)});
  document.getElementById('reset').onclick=()=>chart.timeScale().scrollToRealTime();
 
+
+ if(__BIQUOTE__){
+   const status=document.createElement('span');
+   status.style.cssText='font-size:11px;color:#f0c77a';
+   document.getElementById('top').appendChild(status);
+   let connection=null,disposed=false,lastTickAt=0;
+   const sym='__SYMBOL__'.replace('/','');
+   const script=document.createElement('script');
+   script.src='https://cdnjs.cloudflare.com/ajax/libs/microsoft-signalr/8.0.7/signalr.min.js';
+   script.onload=async()=>{
+     if(disposed||!window.signalR)return;
+     connection=new signalR.HubConnectionBuilder().withUrl('https://biquote.io/hubs/tick').withAutomaticReconnect().build();
+     connection.on('ReceiveTick',tick=>{
+       if(!tick||String(tick.symbol).toUpperCase()!==sym)return;
+       const price=Number(tick.mid);
+       const ts=Date.parse(tick.timestamp);
+       if(!Number.isFinite(price)||price<=0||!Number.isFinite(ts)||ts>Date.now()+30000||Date.now()-ts>15000)return;
+       const t=Math.floor(ts/1000/period)*period;
+       if(t<last.time)return;
+       const bar=t===last.time?{time:t,open:last.open,high:Math.max(last.high,price),low:Math.min(last.low,price),close:price}:{time:t,open:price,high:price,low:price,close:price};
+       try{candles.update(bar);Object.assign(last,bar);lastTickAt=Date.now();document.getElementById('price').textContent=price.toLocaleString('en-US',{maximumFractionDigits:8});status.textContent='● biquote ao vivo';status.style.color='#26c998'}catch(e){}
+     });
+     connection.onreconnecting(()=>{status.textContent='Reconectando biquote…';status.style.color='#f0c77a'});
+     connection.onreconnected(async()=>{try{await connection.invoke('Subscribe',[sym])}catch(e){}});
+     try{await connection.start();await connection.invoke('Subscribe',[sym]);status.textContent='Conectado · aguardando preços'}catch(e){status.textContent='Fluxo biquote indisponível'}
+   };
+   script.onerror=()=>{status.textContent='Biblioteca de transmissão indisponível'};
+   document.head.appendChild(script);
+   setInterval(()=>{if(!disposed&&lastTickAt&&Date.now()-lastTickAt>15000){status.textContent='Sem preços recentes · aguardando';status.style.color='#f0c77a'}},3000);
+   window.addEventListener('pagehide',()=>{disposed=true;if(connection)connection.stop().catch(()=>{})});
+ }
  // Kraken public OHLC WebSocket updates candles in-place, without Streamlit reruns.
  if(__KRAKEN__){
    const status=document.createElement('span');
@@ -350,7 +381,7 @@ if(window.LightweightCharts){
  new ResizeObserver(()=>chart.resize(root.clientWidth,root.clientHeight)).observe(root);
 }else{document.getElementById('clock').textContent='Biblioteca do gráfico indisponível.'}
 </script></body></html>"""
-    html=html.replace("__DATA__",json.dumps(data,separators=(",",":"))).replace("__KRAKEN__","true" if source=="Kraken" and symbol in KRAKEN else "false").replace("__SYMBOL__",symbol if source=="Kraken" and symbol in KRAKEN else "").replace("__MINUTES__",str(minutes)).replace("__PERIOD__",str(minutes*60)).replace("__LABEL__",symbol.replace("<","").replace(">","")[:30]+" · M"+str(minutes)+" · Fonte externa (não Hiove)").replace("__COUNT__",str(len(data)))
+    html=html.replace("__DATA__",json.dumps(data,separators=(",",":"))).replace("__BIQUOTE__","true" if source=="biquote" else "false").replace("__KRAKEN__","true" if source=="Kraken" and symbol in KRAKEN else "false").replace("__SYMBOL__",symbol if source in ("Kraken","biquote") else "").replace("__MINUTES__",str(minutes)).replace("__PERIOD__",str(minutes*60)).replace("__LABEL__",symbol.replace("<","").replace(">","")[:30]+" · M"+str(minutes)+" · Fonte externa (não Hiove)").replace("__COUNT__",str(len(data)))
     components.html(html,height=590,scrolling=False)
     return True
 
@@ -404,6 +435,15 @@ def kraken_cached(symbol,minutes,bar_bucket=None):
     try: return market_snapshot(fetch_market(symbol,minutes,"Kraken"),minutes,requested_at,last_is_forming=True),None
     except ValueError as e: return None,str(e)
 
+@st.cache_data(ttl=25,max_entries=150,show_spinner=False)
+def biquote_cached(symbol,minutes):
+    requested_at=pd.Timestamp.now(tz="UTC")
+    try:
+        data=fetch_market(symbol,minutes,"biquote")
+        return market_snapshot(data,minutes,requested_at,last_is_forming=True),None
+    except ValueError as exc:
+        return None,str(exc)
+
 @st.cache_resource(show_spinner=False)
 def twelve_budget():
     return RequestBudget()
@@ -456,17 +496,17 @@ if page=="Monitor de mercado":
     st.markdown("### Gráfico de mercado")
     allowed_sources=[]
     if is_admin or SHARE_KRAKEN: allowed_sources.append("Kraken")
-    if is_admin or SHARE_TWELVE: allowed_sources.append("Twelve Data")
+    if is_admin or SHARE_TWELVE: allowed_sources.extend(["Twelve Data","biquote"])
     if not allowed_sources:
         st.info("As cotações estão reservadas ao administrador até obter autorização de exibição a terceiros. Você pode usar Treinar (demo) ou Importar histórico no menu.")
         st.stop()
-    markets=[category for category in CATALOG if "Twelve Data" in allowed_sources or category=="Criptomoedas"]
+    markets=[category for category in CATALOG if "Twelve Data" in allowed_sources or (category=="Forex" and "biquote" in allowed_sources) or category=="Criptomoedas"]
     c1,asset_col,c2=st.columns([1.25,2.5,1.1],vertical_alignment="top")
     category=c1.selectbox("Mercado",markets,index=markets.index("Criptomoedas"),key="simple_market")
     period=c2.selectbox("Tempo da vela",list(INTERVALS),index=1,key="monitor_period")
     minutes=INTERVALS[period]
     # Forex, stocks and commodities select Twelve Data automatically.
-    source="Kraken" if category=="Criptomoedas" and "Kraken" in allowed_sources else "Twelve Data"
+    source="Kraken" if category=="Criptomoedas" and "Kraken" in allowed_sources else "biquote" if category=="Forex" and "biquote" in allowed_sources else "Twelve Data"
     assets_slot=asset_col.container()
     toggles_slot=st.container()
     with toggles_slot:
@@ -490,13 +530,15 @@ if page=="Monitor de mercado":
         if category=="Criptomoedas":
             source=st.selectbox("Fonte de cotações",allowed_sources,key="monitor_source")
         else:
-            st.caption("Fonte de cotações: Twelve Data")
+            st.caption("Fonte de cotações: biquote (gratuita, sem cadastro)" if source=="biquote" else "Fonte de cotações: Twelve Data")
         audio=st.checkbox("Som para alertas CALL e PUT",value=False,key="monitor_sound")
         st.caption("O navegador pode bloquear sons automáticos.")
         extra=""
-        if source=="Twelve Data":
+        if source in ("Twelve Data","biquote"):
             extra=st.text_input("Adicionar símbolo não listado (opcional)",placeholder="Ex.: GBP/CHF ou IBM",key="extra_symbol_"+category).strip().upper()
             st.caption("Até 20 ativos; EUR/USD pode receber o fluxo de preços de teste. Os demais dependem das consultas REST: 1 minuto para um ativo ou 5 minutos em lista múltipla. A vela do gráfico pode usar uma consulta adicional por minuto. Limite compartilhado: 6 novas consultas/minuto e 720/24h. Desligue a atualização automática para poupar créditos. A fonte pode limitar antes disso.")
+        elif source=="biquote":
+            st.caption("biquote: Forex sem chave; velas via REST e preços via transmissão SignalR quando disponível. Cobertura de cada par depende do fornecedor.")
         else:
             st.caption("Kraken: recepção contínua de preços quando disponível; o gráfico é redesenhado aproximadamente a cada 15 segundos para reduzir travamentos. Não corresponde às cotações da Hiove. Histórico via REST, mais lento. Sem chave.")
         st.markdown("**Usar ao lado da corretora**")
@@ -537,8 +579,8 @@ if page=="Monitor de mercado":
     if not symbols:
         st.info("Escolha pelo menos um ativo para analisar.")
         st.stop()
-    streaming_allowed=auto and (source=="Kraken" or any(s in TWELVE_TRIAL for s in symbols))
-    @st.fragment(run_every=(300 if source=="Kraken" and streaming_allowed else 30 if source=="Kraken" else 2 if source=="Twelve Data" and streaming_allowed and len(symbols)==1 and symbols[0]=="EUR/USD" else 8 if streaming_allowed else 30))
+    streaming_allowed=auto and (source in ("Kraken","biquote") or any(s in TWELVE_TRIAL for s in symbols))
+    @st.fragment(run_every=(300 if source in ("Kraken","biquote") and streaming_allowed else 30 if source=="Kraken" else 2 if source=="Twelve Data" and streaming_allowed and len(symbols)==1 and symbols[0]=="EUR/USD" else 8 if streaming_allowed else 30))
     def monitor():
         # Keep the prior bounded permission recheck interval even with faster chart repaint.
         auth_key=(str(user.id),source)
@@ -574,7 +616,7 @@ if page=="Monitor de mercado":
         due=bool(new_selection or manual)
         if auto and not new_selection:
             checked=snapshot["checked_at"]
-            due=due or (cycle_now-checked).total_seconds()>=(60 if source=="Kraken" else 60)
+            due=due or (cycle_now-checked).total_seconds()>=(60 if source in ("Kraken","biquote") else 60)
             if source=="Kraken":
                 due=due or bucket!=checked.floor(f"{minutes}min")
         if due:
@@ -584,7 +626,7 @@ if page=="Monitor de mercado":
                     queued=None
                     cache_key=(source,symbol,minutes)
                     try:
-                        raw,err=kraken_cached(symbol,minutes,bucket.isoformat()) if source=="Kraken" else (twelve_cached(symbol,minutes,DATA_KEY) if len(symbols)==1 else twelve_slow_cached(symbol,minutes,DATA_KEY))
+                        raw,err=(kraken_cached(symbol,minutes,bucket.isoformat()) if source=="Kraken" else biquote_cached(symbol,minutes) if source=="biquote" else (twelve_cached(symbol,minutes,DATA_KEY) if len(symbols)==1 else twelve_slow_cached(symbol,minutes,DATA_KEY)))
                     except LocalQuotaWait as exc:
                         queued=str(exc)
                         raw=last_raw.get(cache_key)
@@ -667,7 +709,7 @@ if page=="Monitor de mercado":
                     details[asset]=(series,False,"AGUARDAR",None)
                     row.update({"Leitura":"AGUARDAR","Dados":"Vela-alvo encerrada; aguarde nova consulta","Ordem técnica":-1,"Confluência":"—","Abertura da vela alvo (Brasília)":"—","Fim da vela alvo (Brasília)":"—","Leitura registrada (Brasília)":"—","Atraso após abertura":"—"})
         new_readings=[(asset,direction) for asset,direction in new_readings if asset in details and details[asset][2]==direction]
-        cadence="histórico ~1 min; fluxo ~2 s em M1 com um ativo" if source=="Kraken" else ("histórico ~1 min" if len(symbols)==1 else "histórico ~5 min (lista)")
+        cadence="histórico ~1 min; transmissão contínua" if source in ("Kraken","biquote") else ("histórico ~1 min" if len(symbols)==1 else "histórico ~5 min (lista)")
         source_status.caption(f"{source} · {'Atualização automática '+cadence if auto else 'Atualização manual'} · Brasília")
         if auto and source=="Twelve Data":
             st.caption("Consultas automáticas consomem a cota gratuita. Desative quando não estiver acompanhando.")
@@ -744,7 +786,7 @@ tick();setInterval(tick,250);
             live_bar=None
             live_state="desligado"
             partial_sampled=False
-            if auto:
+            if auto and source!="biquote":
                 live_bar,live_state=live_feed(source,DATA_KEY if source=="Twelve Data" else "").read(selected,minutes)
                 if live_bar is not None and live_bar.opening>d.datetime.iloc[-1]:
                     # Actual stream OHLC on Kraken. Twelve Data is measured
@@ -764,7 +806,7 @@ tick();setInterval(tick,250);
                     live_bar=None
             if source=="Twelve Data" and selected=="EUR/USD" and auto and live_bar is None:
                 st.warning("EUR/USD sem preço recente em transmissão: "+str(live_state)+". O gráfico permanece parado até receber uma cotação real. Confira se o plano e a chave Twelve Data permitem WebSocket.")
-            elif minutes==1 and auto and live_bar is None:
+            elif minutes==1 and auto and live_bar is None and source!="biquote":
                 st.caption("M1: aguardando transmissão de preço recente. O gráfico não inventa velas quando a fonte não envia atualizações.")
             with price_slot:
                 if partial is not None:
