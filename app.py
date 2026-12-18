@@ -46,6 +46,8 @@ html,body,[data-testid="stAppViewContainer"],[data-testid="stMain"]{background:#
 [data-testid="stHeader"]{background:#0c0914e8}
 [data-testid="stSidebar"]{background:#130d20;border-right:1px solid #38214e}
 .block-container{max-width:1740px;padding-top:1.1rem;padding-bottom:2rem}
+/* Keep the login brand below Streamlit’s fixed toolbar. */
+.block-container:has([data-testid="stForm"]){padding-top:4rem}
 [data-testid="stSidebar"] [data-testid="stRadio"] label{font-weight:650}
 [data-testid="stSidebar"] [data-testid="stExpander"]{border:1px solid #43265a;border-radius:10px}
 [data-testid="stMetric"]{background:linear-gradient(135deg,#20132f,#170e23);border:1px solid #45285c;border-radius:12px}
@@ -143,7 +145,7 @@ if not user:
                         create_client(URL,ANON).auth.sign_up({"email":email2.strip(),"password":p1})
                         st.success("Solicitação recebida. Confirme seu e-mail, se solicitado, e aguarde a aprovação.")
                     except Exception: st.error("Não foi possível concluir o cadastro.")
-        st.caption("Acesso sujeito à aprovação. Sem conexão com corretoras. • Versão 4.3")
+        st.caption("Acesso sujeito à aprovação. Sem conexão com corretoras. • Versão 4.4")
     st.stop()
 
 email=(getattr(user,"email","") or "").lower()
