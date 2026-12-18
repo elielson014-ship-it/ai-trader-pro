@@ -19,6 +19,7 @@ from alerting import alert_direction, target_timing, LABELS, MIN_CONFLUENCE, TOT
 from quota import MAX_WATCHLIST, RequestBudget, LocalQuotaWait
 from persistence import AccountStore, clean_preferences, pref_key, merge_history
 from streaming import LiveFeed, TWELVE_TRIAL
+from price_logic import price_logic
 from market import ProviderRateLimit, CATALOG, KRAKEN, INTERVALS, fetch_market, fetch_forex_catalog, closed_candles, freshness, indicators, assessment, historical_check, market_snapshot, forming_candle, fetch_twelve_quote, trigger_description, strong_confluence
 
 st.set_page_config(page_title="V.E.R.A IA", page_icon="🔮", layout="wide", initial_sidebar_state="expanded")
@@ -555,6 +556,14 @@ def detail(d,symbol, minutes, active=True, historic=False, compact=False, live_d
             st.caption("Sinais somente a favor da tendência EMA 21/50 e com padrão de candle fechado. Rompimentos próximos de LTA/LTB são bloqueados. Cruzamento isolado exige 4/7; rompimento + cruzamento: FORTE. Após cada sinal, espera uma vela fechada sem condição de entrada e uma nova confirmação, por ativo, fonte e período. ✓ WIN / ✕ LOSS: resultado técnico da vela fechada dos avisos de abertura. Setas cinza: leituras tardias, sem aviso de entrada.")
             st.caption("Transmissão não mede o atraso da corretora. Indicadores usam velas fechadas da consulta; não há garantia de entrada ou execução. Opções binárias têm alto risco.")
         if target_zone is not None: st.caption("Área colorida: intervalo da vela-alvo. A vela em formação, quando disponível, usa dados recebidos da fonte.")
+        with st.expander("Lógica do Preço · estudo do PDF"):
+            reading=price_logic(d)
+            st.caption("Classificações aproximadas com velas fechadas; tolerância de 2,5% do intervalo da vela para pavios. Taxa dividida é apenas candidata, sujeita à confirmação visual. Não gera entradas automáticas.")
+            if reading["patterns"]:
+                st.dataframe(pd.DataFrame(reading["patterns"]).rename(columns={"index":"Vela (índice)","direction":"Direção","type":"Padrão"}),hide_index=True,width="stretch")
+                st.dataframe(pd.DataFrame(reading["levels"][-12:]).rename(columns={"index":"Vela (índice)","direction":"Direção","name":"Marcação","price":"Preço"}),hide_index=True,width="stretch")
+            else:
+                st.info("Nenhum padrão classificado nesta janela.")
         with st.expander("Indicadores e detalhes técnicos"):
             if simple:
                 col1,col2,col3,col4=st.columns(4)
@@ -913,7 +922,7 @@ elif page=="Monitor de mercado":
         st.info("Escolha pelo menos um ativo no menu lateral para analisar.")
         st.stop()
     streaming_allowed=auto and (source in ("Kraken","biquote") or any(s in TWELVE_TRIAL for s in symbols))
-    @st.fragment(run_every=(None if not auto else 4 if source in ("Kraken","biquote") or len(symbols)==1 else 8 if streaming_allowed else 30))
+    @st.fragment(run_every=(None if not auto else 20 if source in ("Kraken","biquote") else 30))
     def monitor():
         # Callbacks execute before a fragment rerun. Process a click before
         # fetching data or rebuilding alert widgets (which may expire).
