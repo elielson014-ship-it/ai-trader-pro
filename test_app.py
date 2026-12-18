@@ -87,6 +87,7 @@ class AppIntegrationTest(unittest.TestCase):
         a.secrets.update({'SUPABASE_URL':'https://example.invalid','SUPABASE_ANON_KEY':'test-anon','SUPABASE_SERVICE_ROLE_KEY':'test-service','ADMIN_EMAIL':ADMIN,'TWELVE_DATA_API_KEY':'test-data','KRAKEN_EXTERNAL_LICENSE':license,'TWELVE_DATA_EXTERNAL_LICENSE':False})
         a.run(); self.clean(a); return a
     def clean(self,a): self.assertEqual([e.message for e in a.exception],[])
+    def full_table(self,a): return next(df.value for df in a.dataframe if 'Abertura da vela alvo (Brasília)' in df.value.columns)
     def login(self,a,email=ADMIN,password='test-pass'):
         a.text_input[0].set_value(email); a.text_input[1].set_value(password)
         next(b for b in a.button if b.label=='Entrar').click().run(); self.clean(a); return a
@@ -99,28 +100,28 @@ class AppIntegrationTest(unittest.TestCase):
         self.assertEqual(self.backend.rows['new@example.invalid']['status'],'pending')
     def test_admin_monitor_alert_plot_compact_logout(self):
         a=self.login(self.app())
-        self.assertTrue(any('COMPRA (CALL)' in x.value for x in a.success)); self.assertTrue(any('VENDA (PUT)' in x.value for x in a.error))
+        self.assertTrue(any('ALTA (CALL)' in x.value for x in a.success)); self.assertIn('BAIXA (PUT)', ' '.join(a.dataframe[0].value.Leitura))
         plot=a.get('plotly_chart')[0]; spec=json.loads(plot.proto.spec)
         self.assertIn('VELA-ALVO',plot.proto.spec);self.assertTrue(spec['layout']['shapes'])
-        self.assertIn('Abertura da vela alvo (Brasília)',a.dataframe[0].value.columns)
+        self.assertIn('Vela-alvo até',a.dataframe[0].value.columns); self.assertIn('Abertura da vela alvo (Brasília)',self.full_table(a).columns)
         before=self.fetch.call_count
         a.toggle(key='compact_monitor').set_value(True).run(); self.clean(a)
         self.assertIn('VELA-ALVO',a.get('plotly_chart')[0].proto.spec);self.assertEqual(self.fetch.call_count,before)
         next(b for b in a.button if b.label=='Sair').click().run(); self.clean(a)
         self.assertTrue(any(b.label=='Entrar' for b in a.button)); self.assertFalse(a.radio)
     def test_multiasset_and_queue(self):
-        a=self.login(self.app()); a.selectbox(key='monitor_source').set_value('Twelve Data').run(); self.clean(a)
+        a=self.login(self.app()); a.selectbox(key='simple_market').set_value('Forex').run(); self.clean(a)
         choices=market.CATALOG['Forex'][:20]
         a.multiselect[0].set_value(choices).run(); self.clean(a)
-        frame=a.dataframe[0].value
+        frame=self.full_table(a)
         self.assertEqual(set(frame.Ativo),set(choices));self.assertGreaterEqual((frame.Leitura=='NA FILA').sum(),14)
         self.assertTrue(any('aguardam nova consulta' in x.value for x in a.info))
     def test_pending_blocked_unconfirmed_and_license(self):
         for em in (PENDING,BLOCKED,UNCONFIRMED):
             a=self.login(self.app(),em); self.assertTrue(a.error);self.assertFalse(a.radio)
         self.assertEqual(self.fetch.call_count,0)
-        a=self.login(self.app(),APPROVED); self.assertNotIn('Administração',a.radio[0].options)
-        self.assertTrue(any('reservado ao administrador' in x.value for x in a.info));self.assertEqual(self.fetch.call_count,0)
+        a=self.login(self.app(),APPROVED); self.assertNotIn('Administração',a.radio[0].options); self.assertNotIn('Usuários',a.radio[0].options)
+        self.assertTrue(any('reservadas ao administrador' in x.value for x in a.info));self.assertEqual(self.fetch.call_count,0)
         self.nav(a,'Simulador de opções binárias'); self.assertTrue(a.button(key='demo_start'))
         a=self.login(self.app(license=True),APPROVED); self.assertEqual(a.selectbox(key='monitor_source').options,['Kraken']);self.assertTrue(a.dataframe)
     def test_admin_approve_and_block(self):
@@ -152,24 +153,43 @@ class AppIntegrationTest(unittest.TestCase):
             if symbol=='ETH/USD': raise ValueError('Resposta inesperada da fonte.')
             return candles(symbol,minutes)
         self.fetch.side_effect=unreliable
-        a=self.login(self.app());frame=a.dataframe[0].value.set_index('Ativo')
+        a=self.login(self.app());frame=self.full_table(a).set_index('Ativo')
         self.assertIn('INDISPONÍVEL',frame.loc['ETH/USD','Leitura'])
         self.assertIn('CALL',frame.loc['BTC/USD','Leitura'])
         self.assertTrue(a.get('plotly_chart'))
     def test_sound_and_no_duplicate_observation(self):
         a=self.login(self.app())
         a.checkbox(key='monitor_sound').set_value(True).run();self.clean(a)
-        a.selectbox(key='monitor_source').set_value('Twelve Data').run();self.clean(a)
+        a.selectbox(key='simple_market').set_value('Forex').run();self.clean(a)
         self.assertTrue(a.get('audio'))
         count=len(a.session_state.monitor_history)
         a.run();self.clean(a)
         self.assertEqual(len(a.session_state.monitor_history),count)
         self.assertFalse(a.get('audio'))
+    def test_simple_market_routes_automatically_and_preserves_settings(self):
+        a=self.login(self.app())
+        self.assertEqual(a.selectbox(key='simple_market').value,'Criptomoedas')
+        for group in ('Forex','Ações (EUA)','Ouro','Petróleo'):
+            a.selectbox(key='simple_market').set_value(group).run(); self.clean(a)
+            self.assertEqual(a.session_state.monitor_snapshot['signature'][0],'Twelve Data')
+            self.assertEqual(a.selectbox(key='monitor_period').value,'5 minutos')
+            self.assertTrue(a.multiselect[0].value)
+        a.selectbox(key='simple_market').set_value('Criptomoedas').run(); self.clean(a)
+        self.assertEqual(a.selectbox(key='monitor_source').value,'Kraken')
+        self.assertTrue(any(b.label=='Atualizar análise' for b in a.button))
+        self.assertTrue(any(e.label=='Configurações avançadas' for e in a.expander))
+    def test_empty_selection_and_missing_key(self):
+        a=self.login(self.app())
+        a.multiselect[0].set_value([]).run(); self.clean(a)
+        self.assertTrue(any('pelo menos um ativo' in i.value for i in a.info))
+        a.secrets['TWELVE_DATA_API_KEY']=''
+        a.selectbox(key='simple_market').set_value('Forex').run(); self.clean(a)
+        self.assertTrue(any('TWELVE_DATA_API_KEY' in i.value for i in a.info))
     def test_stale_market(self):
         def stale(symbol,minutes,*args):
             df=candles(symbol,minutes);df['datetime']-=pd.Timedelta(hours=2);return df
         self.fetch.side_effect=stale
-        a=self.login(self.app());self.assertTrue((a.dataframe[0].value.Leitura=='AGUARDAR').all())
+        a=self.login(self.app());self.assertTrue((self.full_table(a).Leitura=='AGUARDAR').all())
         self.assertNotIn('VELA-ALVO',a.get('plotly_chart')[0].proto.spec)
 
 if __name__=='__main__': unittest.main()
