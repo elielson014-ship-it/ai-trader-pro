@@ -24,7 +24,7 @@ public class MainActivity extends Activity {
         root.setOrientation(android.widget.LinearLayout.VERTICAL);
         root.setBackgroundColor(Color.rgb(16,12,23));
         EditText address=new EditText(this);
-        address.setSingleLine(true);address.setText(getPreferences(0).getString("url",""));
+        address.setSingleLine(true);address.setText(getPreferences(0).getString("url","https://ai-trader-pro-ak7hgpgewsmcucmxawqdrj.streamlit.app/"));
         address.setHint("https://seu-app.streamlit.app");address.setTextColor(Color.WHITE);address.setHintTextColor(Color.LTGRAY);
         Button go=new Button(this);go.setText("Abrir V.E.R.A IA");
         root.addView(address);root.addView(go);
