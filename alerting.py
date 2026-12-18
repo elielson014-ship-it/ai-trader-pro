@@ -1,6 +1,8 @@
 """Timing and display rules for informational candle-direction alerts."""
 import pandas as pd
 
+MIN_CONFLUENCE = 4
+
 LABELS = {'CALL': 'COMPRA (CALL) · viés de alta',
           'PUT': 'VENDA (PUT) · viés de baixa',
           'AGUARDAR': 'AGUARDAR'}
@@ -19,7 +21,7 @@ def alert_direction(score, last_closed_start, minutes, now, queued=False):
     expires = target + step
     if not target <= now < expires:
         return 'AGUARDAR', None
-    return ('CALL' if score >= 3 else 'PUT' if score <= -3 else 'AGUARDAR'), expires
+    return ('CALL' if score >= MIN_CONFLUENCE else 'PUT' if score <= -MIN_CONFLUENCE else 'AGUARDAR'), expires
 
 
 def target_timing(target, expires, recorded, now, timezone='America/Sao_Paulo'):
