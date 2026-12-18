@@ -1097,6 +1097,8 @@ elif page=="Monitor de mercado":
                     bias="COMPRA" if score>0 else "VENDA"
                     display_reading=f"VIÉS DE {bias} · sem entrada confirmada"
                 state="Dados recentes da fonte" if active else "Vela desatualizada / aguarde nova consulta"
+                if source=="biquote" and not active:
+                    state="Histórico biquote atrasado; gráfico ao vivo não confirma sinais do servidor"
                 if queued: state="Aguardando atualização do fornecedor"
                 elif waiting_rearm: state="Aguardando novas confluências"
                 rows.append({"Ativo":symbol,"Ordem técnica":abs(score) if active else -1,"Dados":state,"Leitura":display_reading,"Leitura registrada (Brasília)":timing["recorded"] if timing else "—","Abertura da vela alvo (Brasília)":timing["opening"] if timing else "—","Fim da vela alvo (Brasília)":timing["closing"] if timing else "—","Atraso após abertura":timing["delay"] if timing else "—","Última vela (Brasília)":stamp.strftime("%d/%m %H:%M"),"Confluência":f"{score:+d}/{TOTAL_CONFLUENCES}" if active else "—"})
@@ -1237,6 +1239,8 @@ tick();setInterval(tick,250);
                         live_bar=None
                 else:
                     live_bar=None
+            if source=="biquote" and auto and not active:
+                reading_host.caption("O preço ao vivo da biquote chega diretamente ao navegador. A análise só libera CALL/PUT após receber uma vela fechada recente no servidor; não é seguro usar o preço do gráfico como confirmação retroativa.")
             if source=="Twelve Data" and selected=="EUR/USD" and auto and live_bar is None:
                 reading_host.warning("EUR/USD sem preço recente em transmissão: "+str(live_state)+". O gráfico permanece parado até receber uma cotação real. Confira se o plano e a chave Twelve Data permitem WebSocket.")
             elif minutes==1 and auto and live_bar is None and source!="biquote":
