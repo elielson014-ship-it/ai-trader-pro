@@ -1,7 +1,7 @@
 import unittest
 import pandas as pd
 from market import (closed_candles, freshness, indicators, assessment,
-                    candles_from_kraken, candles_from_twelve, parse_forex_catalog, fetch_forex_catalog, CATALOG, market_snapshot, forming_candle, parse_twelve_quote)
+                    candles_from_kraken, candles_from_twelve, parse_forex_catalog, fetch_forex_catalog, CATALOG, market_snapshot, forming_candle, parse_twelve_quote, confluence_votes, TRIGGER_BREAKOUT, TRIGGER_CROSS, trigger_description)
 from unittest.mock import patch
 class MarketTest(unittest.TestCase):
     def setUp(self):
@@ -32,10 +32,67 @@ class MarketTest(unittest.TestCase):
         self.assertIsNone(parse_twelve_quote(payload,5,self.now+pd.Timedelta(minutes=5)))
     def test_increasing_and_flat(self):
         self.assertEqual(indicators(self.df)["RSI 14"].iloc[-1],100)
-        self.assertEqual(assessment(indicators(self.df))[0],"VIÉS DE ALTA")
+        self.assertEqual(assessment(indicators(self.df))[0],"AGUARDAR") # no fresh breakout/crossover
         flat=self.df.copy()
         for k in ["open","high","low","close"]: flat[k]=5
         self.assertEqual(assessment(indicators(flat))[0],"AGUARDAR")
+    def setup_rule_candles(self):
+        return pd.DataFrame(dict(open=[100.0]*40,close=[100.8]*40,
+            high=[102.0]*39+[101.0],low=[98.0]*39+[99.9],
+            **{"EMA 9":[98.0]*40,"EMA 21":[97.0]*40,
+               "RSI 14":[60]*40,"MACD":[1.0]*40,"Sinal MACD":[0.0]*40}))
+    def test_background_alignment_needs_trigger(self):
+        d=self.setup_rule_candles()
+        label,score,votes=assessment(d)
+        self.assertEqual((label,score),("AGUARDAR",4))
+        self.assertEqual(votes[TRIGGER_BREAKOUT],0)
+        self.assertEqual(votes[TRIGGER_CROSS],0)
+    def test_breakout_uses_close_not_wick_and_prior_levels(self):
+        d=self.setup_rule_candles()
+        d.loc[39,["high","close"]]=[103.4,102.0]
+        self.assertEqual(assessment(d)[0],"AGUARDAR") # touch, not a break
+        d.loc[39,"close"]=103.0
+        label,score,votes=assessment(d)
+        self.assertEqual((label,score),("VIÉS DE ALTA",5))
+        self.assertEqual(votes[TRIGGER_BREAKOUT],1)
+        self.assertEqual(votes[TRIGGER_CROSS],0)
+        self.assertEqual(trigger_description(votes,"CALL"),"Rompimento de resistência")
+        # Future data cannot change earlier votes.
+        future=pd.concat([d,d.tail(1).assign(high=200)],ignore_index=True)
+        self.assertTrue(confluence_votes(future).iloc[:40].equals(confluence_votes(d)))
+    def test_crossover_without_breakout_and_insufficient_checks(self):
+        d=self.setup_rule_candles()
+        d.loc[38,"EMA 9"]=96.0
+        label,score,votes=assessment(d)
+        self.assertEqual((label,score),("VIÉS DE ALTA",5))
+        self.assertEqual(votes[TRIGGER_BREAKOUT],0)
+        self.assertEqual(votes[TRIGGER_CROSS],1)
+        d.loc[39,"RSI 14"]=50
+        self.assertEqual(assessment(d)[:2],("VIÉS DE ALTA",4))
+        self.assertEqual(trigger_description(votes,"CALL"),"Cruzamento de alta EMA 9/21")
+        d.loc[39,"MACD"]=0.0
+        self.assertEqual(assessment(d)[:2],("AGUARDAR",3))
+    def test_bearish_breakout_and_cross(self):
+        d=self.setup_rule_candles()
+        d[["EMA 9","EMA 21","RSI 14","MACD","Sinal MACD"]]=[101.0,102.0,40,-1.0,0.0]
+        d.loc[39,["close","low","high"]]=[97.0,96.8,100.2]
+        label,score,votes=assessment(d)
+        self.assertEqual((label,score),("VIÉS DE BAIXA",-5))
+        self.assertEqual(votes[TRIGGER_BREAKOUT],-1)
+        d.loc[39,["close","low","high"]]=[99.2,99.0,100.1]
+        d.loc[38,"EMA 9"]=103.0
+        label,score,votes=assessment(d)
+        self.assertEqual((label,score),("VIÉS DE BAIXA",-5))
+        self.assertEqual(votes[TRIGGER_CROSS],-1)
+        self.assertEqual(votes[TRIGGER_BREAKOUT],0)
+    def test_conflicting_triggers_are_blocked(self):
+        d=self.setup_rule_candles()
+        d.loc[39,["close","low","high"]]=[97.0,96.8,100.1]
+        d.loc[38,"EMA 9"]=96.0
+        label,score,votes=assessment(d)
+        self.assertEqual((label,score),("AGUARDAR",0))
+        self.assertEqual(votes[TRIGGER_BREAKOUT],-1)
+        self.assertEqual(votes[TRIGGER_CROSS],1)
     def test_adapters(self):
         td={"values":[{"datetime":"2026-12-17 22:20:00","open":"1","high":"2","low":"0.8","close":"1.2"}]}
         self.assertEqual(len(candles_from_twelve(td)),1)
@@ -65,3 +122,4 @@ class MarketTest(unittest.TestCase):
         self.assertEqual(len(CATALOG["Forex"]),len(set(CATALOG["Forex"])))
 
 if __name__=="__main__": unittest.main()
+
