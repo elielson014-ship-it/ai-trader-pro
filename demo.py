@@ -5,6 +5,7 @@ import wave
 import numpy as np
 import pandas as pd
 from market import assessment, indicators, normalize
+from alerting import MIN_CONFLUENCE
 
 INITIAL_BALANCE = 10000
 PAYOUT = Decimal('0.80')  # Illustrative, not a broker's quote.
@@ -54,12 +55,19 @@ def candle_direction(row):
     return 'CALL' if row['close'] > row['open'] else 'PUT' if row['close'] < row['open'] else 'EMPATE'
 
 
+def replay_reading(replay):
+    label, score, votes = assessment(visible(replay))
+    if replay['observations'] and replay['observations'][-1]['Leitura'] in ('CALL', 'PUT'):
+        label = 'AGUARDAR'
+    return label, score, votes
+
+
 def advance(replay):
     """Only now reveal next candle; both choice and heuristic precede reveal."""
     cursor = replay['cursor']
     if cursor >= len(replay['data']):
         return
-    label, score, _ = assessment(visible(replay))
+    label, score, _ = replay_reading(replay)
     prediction = 'CALL' if label == 'VIÉS DE ALTA' else 'PUT' if label == 'VIÉS DE BAIXA' else 'AGUARDAR'
     row = replay['data'].iloc[cursor]
     actual = candle_direction(row)
@@ -103,7 +111,10 @@ def monitor_observe(history, source, symbol, minutes, candles, score, now):
     target = latest + step
     key = (*matching, target)
     # If the target has already closed, don't issue a belated reading.
-    if abs(score) < 3 or not target <= now < target + step or key in history:
+    if abs(score) < MIN_CONFLUENCE or not target <= now < target + step or key in history:
+        return False
+    # One whole candle without another reading, independently for each source/asset/period.
+    if (*matching, target - step) in history:
         return False
     history[key] = {'Fonte': source, 'Ativo': symbol, 'Minutos': minutes,
                     'target': target, 'Registro UTC': now, 'Vela avaliada UTC': target,
