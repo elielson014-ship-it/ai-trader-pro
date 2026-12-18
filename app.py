@@ -436,9 +436,38 @@ def detail(d,symbol, minutes, active=True, historic=False, compact=False, live_d
             col1,col2=st.columns(2)
             col1.metric("Último fechamento",f"{a.close:.6g}")
             col2.metric("RSI 14",f"{a['RSI 14']:.1f}")
-        if not (simple and broker_chart(d,symbol,minutes,forming=forming,source=source)):
-            chart(d.tail(120),symbol,compact=compact,target_zone=target_zone,forming=forming,
-                  minutes=minutes,terminal=simple,overlays=overlays,closing_at=closing_at,chart_key=chart_key,forming_sampled=forming_sampled)
+        def draw_analysis_chart():
+            if not (simple and broker_chart(d,symbol,minutes,forming=forming,source=source)):
+                chart(d.tail(120),symbol,compact=compact,target_zone=target_zone,forming=forming,
+                      minutes=minutes,terminal=simple,overlays=overlays,closing_at=closing_at,chart_key=chart_key,forming_sampled=forming_sampled)
+        if simple:
+            chart_area,alert_area=st.columns([4.4,1.25],gap="small",vertical_alignment="top")
+            with chart_area:
+                draw_analysis_chart()
+            with alert_area:
+                st.markdown("**ALERTA TÉCNICO**")
+                fresh=False
+                if "datetime" in d.columns and len(d):
+                    latest=pd.Timestamp(d.datetime.iloc[-1])
+                    if latest.tzinfo is not None:
+                        age=(pd.Timestamp.now(tz="UTC")-latest-pd.Timedelta(minutes=minutes)).total_seconds()
+                        fresh=-30<=age<=max(90,minutes*60)
+                if not active or not fresh:
+                    st.warning("AGUARDAR")
+                    st.caption("Dados técnicos antigos ou mercado indisponível.")
+                elif score>=3:
+                    st.success("COMPRA · CALL")
+                    st.caption("Viés de alta nos indicadores. Não confirma entrada imediata.")
+                elif score<=-3:
+                    st.error("VENDA · PUT")
+                    st.caption("Viés de baixa nos indicadores. Não confirma entrada imediata.")
+                else:
+                    st.warning("AGUARDAR")
+                    st.caption("Sem consenso suficiente entre os indicadores.")
+                st.caption(f"Confluência: {score:+d}/4")
+                st.caption("Calculado com velas fechadas; não acompanha cada tick. Não é ordem nem previsão do momento exato.")
+        else:
+            draw_analysis_chart()
         if simple:
             st.caption("Arraste para navegar · role para ampliar · linha pontilhada: preço recebido ou fechamento anterior.")
             st.caption("Transmissão não mede o atraso da corretora. Indicadores usam velas fechadas da consulta; não há garantia de entrada ou execução. Opções binárias têm alto risco.")
