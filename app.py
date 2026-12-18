@@ -196,7 +196,7 @@ def chart(d, title, compact=False, target_zone=None, forming=None, minutes=None,
             if compact and "Banda" in name: continue
             f.add_trace(go.Scatter(x=x,y=d[name],name=name,mode="lines",line=dict(color=color,width=1.15,dash="dot" if "Banda" in name else "solid"),hovertemplate=f"{name}: %{{y:.{digits}f}}<extra></extra>"))
     f.update_layout(template="plotly_dark",paper_bgcolor=bg,plot_bgcolor=bg,
-        height=380 if compact else (570 if terminal else 460),
+        height=380 if compact else (550 if terminal else 460),
         margin=dict(l=8,r=76,t=50,b=78 if overlays else 52),
         showlegend=overlays,
         legend=dict(orientation="h",y=-.13,x=0,font=dict(size=10),bgcolor="rgba(0,0,0,0)"),
@@ -261,7 +261,7 @@ def chart(d, title, compact=False, target_zone=None, forming=None, minutes=None,
         "responsive":True,
     })
 
-def detail(d,symbol, minutes, active=True, historic=False, compact=False, live_direction=None,target_zone=None, simple=False, forming=None, closing_at=None, chart_key=None):
+def detail(d,symbol, minutes, active=True, historic=False, compact=False, live_direction=None,target_zone=None, simple=False, forming=None, closing_at=None, chart_key=None, overlays=True):
     a=d.iloc[-1]
     label,score,votes=assessment(d)
     label=label if active or historic else "AGUARDAR • DADOS ANTIGOS"
@@ -283,11 +283,11 @@ def detail(d,symbol, minutes, active=True, historic=False, compact=False, live_d
             col1,col2=st.columns(2)
             col1.metric("Último fechamento",f"{a.close:.6g}")
             col2.metric("RSI 14",f"{a['RSI 14']:.1f}")
-        overlays=st.toggle("Indicadores no gráfico",value=False,key="chart_overlays",help="Mostra médias móveis e bandas. A análise técnica continua ativa mesmo quando as linhas estão ocultas.") if simple else True
         chart(d.tail(120),symbol,compact=compact,target_zone=target_zone,forming=forming,
               minutes=minutes,terminal=simple,overlays=overlays,closing_at=closing_at,chart_key=chart_key)
         if simple:
-            st.caption("Arraste para navegar · role o mouse para ampliar · linha pontilhada: último preço recebido ou fechamento anterior.")
+            st.caption("Arraste para navegar · role para ampliar · linha pontilhada: preço recebido ou fechamento anterior.")
+            st.caption("Leitura técnica, sem ordens de operação. Opções binárias têm alto risco; preços podem divergir da corretora.")
         if target_zone is not None: st.caption("Área colorida: intervalo da vela-alvo. A vela em formação, quando disponível, usa dados recebidos da fonte.")
         with st.expander("Indicadores e detalhes técnicos"):
             if simple:
@@ -355,7 +355,7 @@ def forex_catalog_cached(key):
         return [{"symbol": p, "group": "Não confirmado", "base": "", "quote": ""} for p in CATALOG["Forex"]], str(exc)
 
 if page=="Monitor de mercado":
-    hero("Analisar mercado","Escolha o mercado e os ativos. Veja a leitura abaixo.")
+    st.markdown("### Gráfico de mercado")
     allowed_sources=[]
     if is_admin or SHARE_KRAKEN: allowed_sources.append("Kraken")
     if is_admin or SHARE_TWELVE: allowed_sources.append("Twelve Data")
@@ -363,13 +363,13 @@ if page=="Monitor de mercado":
         st.info("As cotações estão reservadas ao administrador até obter autorização de exibição a terceiros. Você pode usar Treinar (demo) ou Importar histórico no menu.")
         st.stop()
     markets=[category for category in CATALOG if "Twelve Data" in allowed_sources or category=="Criptomoedas"]
-    c1,c2=st.columns([2,1])
+    c1,asset_col,c2=st.columns([1.25,2.5,1.1],vertical_alignment="top")
     category=c1.selectbox("Mercado",markets,index=markets.index("Criptomoedas"),key="simple_market")
     period=c2.selectbox("Tempo da vela",list(INTERVALS),index=1,key="monitor_period")
     minutes=INTERVALS[period]
     # Forex, stocks and commodities select Twelve Data automatically.
     source="Kraken" if category=="Criptomoedas" and "Kraken" in allowed_sources else "Twelve Data"
-    assets_slot=st.container()
+    assets_slot=asset_col.container()
     toggles_slot=st.container()
     with toggles_slot:
         a,b=st.columns(2)
@@ -439,7 +439,8 @@ if page=="Monitor de mercado":
         auth_status=check_access(current)
         if auth_status not in ("admin","approved") or (auth_status!="admin" and not (SHARE_KRAKEN if source=="Kraken" else SHARE_TWELVE)):
             st.error("Acesso ao monitor indisponível."); return
-        manual=st.button("Atualizar análise",type="primary",width="stretch")
+        source_status,refresh=st.columns([2.4,1],vertical_alignment="center")
+        manual=refresh.button("Atualizar análise",type="primary",width="stretch")
         rows=[]
         details={}
         if "monitor_history" not in st.session_state:
@@ -536,7 +537,7 @@ if page=="Monitor de mercado":
                     row.update({"Leitura":"AGUARDAR","Dados":"Vela-alvo encerrada; aguarde nova consulta","Ordem técnica":-1,"Confluência":"—","Abertura da vela alvo (Brasília)":"—","Fim da vela alvo (Brasília)":"—","Leitura registrada (Brasília)":"—","Atraso após abertura":"—"})
         new_readings=[(asset,direction) for asset,direction in new_readings if asset in details and details[asset][2]==direction]
         cadence="~15 s" if source=="Kraken" else ("~1 min" if len(symbols)==1 else "~1 min (gráfico), ~5 min (lista)")
-        st.caption(f"{source} · {'Atualização automática '+cadence if auto else 'Atualização manual'} · Horário de Brasília")
+        source_status.caption(f"{source} · {'Atualização automática '+cadence if auto else 'Atualização manual'} · Brasília")
         if auto and source=="Twelve Data":
             st.caption("Consultas automáticas consomem a cota gratuita. Desative quando não estiver acompanhando.")
         if waiting:
@@ -546,20 +547,23 @@ if page=="Monitor de mercado":
             st.audio(alert_wav(next(iter(types)) if len(types)==1 else "MIXED"),format="audio/wav",autoplay=True)
         ranking=pd.DataFrame(rows).sort_values("Ordem técnica",ascending=False).drop(columns="Ordem técnica")
         short={LABELS["CALL"]:"↑ ALTA (CALL)",LABELS["PUT"]:"↓ BAIXA (PUT)",LABELS["AGUARDAR"]:"AGUARDAR"}
-        st.subheader("Gráfico de mercado")
-        st.caption("Leitura técnica · sem ordens de operação · opções binárias têm alto risco. Cotações podem divergir da corretora.")
         overview=ranking[["Ativo","Leitura","Fim da vela alvo (Brasília)","Dados"]].copy()
         overview["Leitura"]=overview["Leitura"].map(lambda value:short.get(value,value))
         overview=overview.rename(columns={"Fim da vela alvo (Brasília)":"Vela-alvo até","Dados":"Situação"})
         if details:
-            selected=st.selectbox("Gráfico e leitura do ativo",list(details),key="detail_"+source+"_"+category) if len(details)>1 else next(iter(details))
+            selector,indicator_control=st.columns([2,1],vertical_alignment="center")
+            if len(details)>1:
+                selected=selector.selectbox("Ativo do gráfico",list(details),key="detail_"+source+"_"+category,label_visibility="collapsed")
+            else:
+                selected=next(iter(details))
+                selector.markdown(f"**{selected} · M{minutes}**")
+            overlays=indicator_control.toggle("Indicadores no gráfico",value=False,key="chart_overlays",help="Mostra médias e bandas; os cálculos permanecem ativos.")
             d,active,direction,expiry=details[selected]
             row=next(r for r in rows if r["Ativo"]==selected)
             # Reading and latest source price share one compact header.
             with st.container(border=True):
                 reading_slot,price_slot=st.columns([1.1,1])
                 with reading_slot:
-                    st.markdown(f"**{selected} · M{minutes}**")
                     if direction=="CALL": st.success(short[LABELS["CALL"]])
                     elif direction=="PUT": st.error(short[LABELS["PUT"]])
                     else: st.warning("AGUARDAR")
@@ -568,11 +572,9 @@ if page=="Monitor de mercado":
                         st.caption("Registro: "+row["Leitura registrada (Brasília)"]+" · "+row["Atraso após abertura"]+" após abertura. Não é hora de entrada.")
                     elif not active:
                         st.caption(str(row["Dados"]))
-                    else:
-                        st.caption("Sem concordância técnica suficiente.")
                     if expiry is not None and active:
                         remaining=max(0,int((expiry-now).total_seconds()))
-                        st.caption(f"Fechamento teórico da vela: {expiry.tz_convert(BRASIL).strftime('%H:%M:%S')} · {remaining//60:02d}:{remaining%60:02d} restantes.")
+                        st.caption(f"Fecha {expiry.tz_convert(BRASIL).strftime('%H:%M:%S')} · {remaining//60:02d}:{remaining%60:02d} restantes.")
             zone=(expiry-pd.Timedelta(minutes=minutes),expiry,direction) if active and direction in ("CALL","PUT") else None
             # A partial is only visual. Never feed quote OHLC into d, score or history.
             chosen=next((record for record in snapshot["fetched"] if record[0]==selected),None)
@@ -596,15 +598,16 @@ if page=="Monitor de mercado":
             with price_slot:
                 if partial is not None:
                     st.metric("Último preço recebido · vela em formação",f"{partial.close.iloc[-1]:.8g}")
-                    st.caption(f"Consulta às {partial_time.tz_convert(BRASIL).strftime('%H:%M:%S')} (Brasília). Vela provisória.")
+                    st.caption(f"Consulta: {partial_time.tz_convert(BRASIL).strftime('%H:%M:%S')} · provisória.")
                 else:
                     st.metric("Último fechamento informado",f"{d.close.iloc[-1]:.8g}")
                     st.caption(quote_error or "Sem vela em formação recebida da fonte.")
-                if observed is not None:
+                if observed is not None and partial is None:
                     st.caption("Histórico: "+observed.tz_convert(BRASIL).strftime("%H:%M:%S"))
             closing_at=partial.datetime.iloc[-1]+pd.Timedelta(minutes=minutes) if partial is not None else expiry if active else None
             detail(d,selected,minutes,active,compact=compact,live_direction=direction,target_zone=zone,simple=True,forming=partial,
-                   closing_at=closing_at,chart_key=f"terminal_{source}_{selected}_{minutes}_{compact}")
+                   closing_at=closing_at,chart_key=f"terminal_{source}_{selected}_{minutes}_{compact}",overlays=overlays)
+        if not details: st.caption("Leitura técnica, sem ordens de operação. Opções binárias têm alto risco.")
         # The watchlist remains accessible without pushing the chart down.
         if len(symbols)>1 or not details:
             st.markdown("**Leituras dos ativos**")
