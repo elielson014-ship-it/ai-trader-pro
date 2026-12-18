@@ -923,7 +923,7 @@ elif page=="Monitor de mercado":
         st.info("Escolha pelo menos um ativo no menu lateral para analisar.")
         st.stop()
     streaming_allowed=auto and (source in ("Kraken","biquote") or any(s in TWELVE_TRIAL for s in symbols))
-    @st.fragment(run_every=(None if not auto else 20 if source in ("Kraken","biquote") else 30))
+    @st.fragment(run_every=(None if not auto else 60 if source=="biquote" else 20 if source=="Kraken" else 30))
     def monitor():
         # Callbacks execute before a fragment rerun. Process a click before
         # fetching data or rebuilding alert widgets (which may expire).
@@ -960,7 +960,7 @@ elif page=="Monitor de mercado":
         if "monitor_last_raw" not in st.session_state:
             st.session_state.monitor_last_raw={}
         last_raw=st.session_state.monitor_last_raw
-        signature=(source,minutes,tuple(symbols),"v46")
+        signature=(source,minutes,tuple(symbols),"v47")
         snapshot=st.session_state.get("monitor_snapshot")
         # Faster chart rendering must not increase REST requests or quota.
         cycle_now=pd.Timestamp.now(tz="UTC")
@@ -1118,7 +1118,7 @@ elif page=="Monitor de mercado":
                 history[(source,asset,minutes,target)].pop("_opening_bar",None)
                 opening_signals.pop(asset,None)
                 opening_bars.pop(asset,None)
-        cadence="histórico na virada da vela / ~1 min; transmissão contínua" if source in ("Kraken","biquote") else ("histórico ~1 min" if len(symbols)==1 else "histórico ~5 min (lista)")
+        cadence="histórico ~1 min; velas ao vivo independentes" if source=="biquote" else "histórico na virada da vela / ~1 min; transmissão contínua" if source=="Kraken" else ("histórico ~1 min" if len(symbols)==1 else "histórico ~5 min (lista)")
         source_status.caption(f"{source} · {'Atualização automática '+cadence if auto else 'Pausado · use Atualizar análise'} · Brasília")
         if auto and source=="Twelve Data":
             status_host.caption("Consultas automáticas consomem a cota gratuita. Desative quando não estiver acompanhando.")
