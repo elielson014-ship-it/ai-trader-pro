@@ -127,7 +127,7 @@ function mount(args){
          await connection.start();
          if(disposed){await connection.stop();return;}
          await connection.invoke('Subscribe',[sym]);
-         if(Date.now()-lastTickAt>6000)status.textContent='Conectado · aguardando preços';
+         if(Date.now()-lastTickAt>15000)status.textContent='Conectado · aguardando preços';
        }catch(e){
          if(connection.state!=='Disconnected')await connection.stop().catch(()=>{});
          scheduleReconnect();
@@ -144,7 +144,7 @@ function mount(args){
    // Only render provider-confirmed fresh quotes, never extrapolated candles.
    let restBusy=false;
    async function pollQuote(){
-     if(disposed||restBusy||lastStreamTickAt&&Date.now()-lastStreamTickAt<5000)return;
+     if(disposed||restBusy||(lastStreamTickAt&&Date.now()-lastStreamTickAt<12000))return;
      restBusy=true;
      const controller=new AbortController();
      const timeout=setTimeout(()=>controller.abort(),4500);
@@ -155,8 +155,8 @@ function mount(args){
        const price=Number(tick.mid),ts=Date.parse(tick.timestamp);
        const age=Date.now()-ts;
        if(tick.marketState!=='open'||tick.stale===true||!Number.isFinite(ts)||age< -30000||age>15000||!Number.isFinite(price)||price<=0){
-         status.textContent='Sem cotação recente · mercado fechado ou atrasado';
-         status.style.color='#f0c77a';return;
+         if(!lastTickAt||Date.now()-lastTickAt>20000){status.textContent='Sem cotação recente · mercado fechado ou atrasado';status.style.color='#f0c77a';}
+         return;
        }
        const t=Math.floor(ts/1000/period)*period;
        if(t<last.time)return;
@@ -165,13 +165,12 @@ function mount(args){
        document.getElementById('price').textContent=price.toLocaleString('en-US',{maximumFractionDigits:8});
        status.textContent='● biquote REST · preço recente';status.style.color='#26c998';
      }catch(e){
-       status.textContent='biquote sem transmissão · '+String(e.message||'falha de rede').slice(0,48);
-       status.style.color='#f0c77a';
+       if(!lastTickAt||Date.now()-lastTickAt>20000){status.textContent='biquote sem transmissão · '+String(e.message||'falha de rede').slice(0,48);status.style.color='#f0c77a';}
      }finally{clearTimeout(timeout);restBusy=false}
    }
-   setInterval(pollQuote,1500);
+   setInterval(pollQuote,4000);
    setTimeout(pollQuote,100);
-   setInterval(()=>{if(!disposed&&lastTickAt&&Date.now()-lastTickAt>15000){status.textContent='Sem preços recentes · aguardando';status.style.color='#f0c77a'}},3000);
+   setInterval(()=>{if(!disposed&&lastTickAt&&Date.now()-lastTickAt>20000){status.textContent='Sem preços recentes · aguardando';status.style.color='#f0c77a'}},3000);
    window.addEventListener('pagehide',()=>{disposed=true;if(retryTimer!==null)clearTimeout(retryTimer);if(connection)connection.stop().catch(()=>{})});
  }
  // Kraken public OHLC WebSocket updates candles in-place, without Streamlit reruns.
