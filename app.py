@@ -20,6 +20,7 @@ from quota import MAX_WATCHLIST, RequestBudget, LocalQuotaWait
 from persistence import AccountStore, clean_preferences, pref_key, merge_history
 from streaming import LiveFeed, TWELVE_TRIAL
 from mobile_camera import show_camera_analysis
+from memberships import KEY as MEMBERSHIP_KEY, PRICE_BRL, access_status, plan_of, can_trial, grant as grant_membership
 from market import ProviderRateLimit, CATALOG, KRAKEN, INTERVALS, fetch_market, fetch_forex_catalog, closed_candles, freshness, indicators, assessment, historical_check, market_snapshot, forming_candle, fetch_twelve_quote, trigger_description, strong_confluence
 
 st.set_page_config(page_title="V.E.R.A IA", page_icon="🔮", layout="wide", initial_sidebar_state="expanded")
@@ -131,11 +132,27 @@ except Exception:
 user=get_verified_user() if st.session_state.get("signed_in") else None
 if not user:
     st.session_state.signed_in=False
-    left,center,right=st.columns([1,2,1])
-    with center:
-        brand()
-        hero("Bem-vindo à V.E.R.A IA","Entre para acessar sua análise de mercado.")
-        t1,t2=st.tabs(["Entrar","Solicitar acesso"])
+    brand()
+    st.markdown('<div class="vera-home-banner"><div><h1>V.E.R.A IA Academy</h1><p>Aprenda a interpretar velas e indicadores com exercícios didáticos, sem dinheiro real. Solicite 7 dias de demonstração.</p></div><div class="vera-home-mark" aria-hidden="true">◆</div></div>',unsafe_allow_html=True)
+    left,right=st.columns([1.35,1],gap="large")
+    with left:
+        st.subheader("Estude gráficos com autonomia")
+        st.markdown("Identifique o corpo e os pavios de cada vela, explore médias móveis e compare indicadores em cenários fictícios ou históricos próprios.")
+        example=synthetic_candles("Laboratório",5,2401,count=42)
+        preview=go.Figure(go.Candlestick(x=list(range(1,len(example)+1)),open=example.open,high=example.high,low=example.low,close=example.close,
+            increasing_line_color="#22c55e",decreasing_line_color="#ef4444"))
+        preview.update_layout(template="plotly_dark",paper_bgcolor="#17111f",plot_bgcolor="#0c0914",height=245,
+            margin=dict(l=6,r=8,t=8,b=25),xaxis=dict(rangeslider_visible=False,showgrid=False,title="Vela fictícia"),yaxis=dict(side="right",gridcolor="#291b39"))
+        st.plotly_chart(preview,width="stretch",config={"displayModeBar":False,"displaylogo":False},key="vera_public_preview")
+        st.caption("Exemplo didático com dados sintéticos. Não representa preços de mercado.")
+        st.markdown("**O que está incluído na edição educacional**")
+        st.markdown("- Laboratório interativo de velas\n- Indicadores e análise histórica via CSV\n- Material de estudo e conta individual")
+    with right:
+        with st.container(border=True):
+            st.markdown("### Demonstração de 7 dias")
+            st.markdown("**Preço de lançamento previsto: "+PRICE_BRL+" / mês**")
+            st.caption("Solicite seu cadastro gratuito. A demonstração começa quando aprovada. Ainda não há cobrança ou renovação automática.")
+        t1,t2=st.tabs(["Entrar","Solicitar demonstração"])
         with t1:
             with st.form("login", clear_on_submit=True):
                 em=st.text_input("E-mail")
@@ -152,15 +169,16 @@ if not user:
                 email2=st.text_input("Seu e-mail")
                 p1=st.text_input("Crie uma senha (mínimo 8 caracteres)",type="password")
                 p2=st.text_input("Repita a senha",type="password")
+                st.caption("O e-mail é usado para autenticação e administração do acesso. Não forneça credenciais de corretoras.")
                 submit2=st.form_submit_button("Solicitar cadastro",width="stretch")
             if submit2:
                 if len(p1)<8 or p1!=p2: st.error("Use pelo menos 8 caracteres e confirme a mesma senha.")
                 else:
                     try:
                         create_client(URL,ANON).auth.sign_up({"email":email2.strip(),"password":p1})
-                        st.success("Solicitação recebida. Confirme seu e-mail, se solicitado, e aguarde a aprovação.")
+                        st.success("Solicitação recebida. Confirme seu e-mail, se solicitado, e aguarde a liberação da demonstração.")
                     except Exception: st.error("Não foi possível concluir o cadastro.")
-        st.caption("Acesso sujeito à aprovação. Sem conexão com corretoras. • Versão 5.6")
+        st.caption("Produto educacional em fase de validação. Sem conexão com corretoras, recomendações de operações reais ou promessa de rendimento. • Versão 5.7")
     st.stop()
 
 email=(getattr(user,"email","") or "").lower()
@@ -171,24 +189,29 @@ def check_access(current_user):
     if (getattr(current_user,"email","") or "").lower()==ADMIN:
         return "admin"
     try:
-        return auth.table("profiles").select("status").eq("id",current_user.id).single().execute().data["status"]
+        status=auth.table("profiles").select("status").eq("id",current_user.id).single().execute().data["status"]
+        return access_status(status,getattr(current_user,"app_metadata",{}) or {})
     except Exception: return "pending"
 
 access=check_access(user)
 with st.sidebar:
     brand()
-    st.caption("Administrador" if is_admin else "Conta pessoal")
+    st.caption("Administrador" if is_admin else "V.E.R.A IA Academy")
+    if not is_admin:
+        membership=plan_of(getattr(user,"app_metadata",{}) or {})
+        if membership:
+            st.caption(("Demonstração" if membership["kind"]=="trial" else "Acesso mensal")+" · até "+membership["expires_at"].astimezone(BRASIL).strftime("%d/%m/%Y %H:%M"))
 if access not in ("admin","approved"):
     with st.sidebar:
         st.write(email)
         st.button("Sair",on_click=logout,width="stretch")
-    st.error("Acesso bloqueado." if access=="blocked" else "Seu cadastro está aguardando aprovação ou confirmação de e-mail.")
+    st.error({"blocked":"Acesso bloqueado.","expired":"Seu período de acesso terminou. Solicite a renovação ao administrador."}.get(access,"Seu cadastro está aguardando aprovação ou confirmação de e-mail."))
     st.stop()
 if st.session_state.get("analysis_owner") != str(user.id):
     for k in list(st.session_state.keys()):
         if pref_key(k) or k.startswith(("vera_storage_","vera_dirty_")) or k in (
             "demo_replay","demo_meta","monitor_history","monitor_last_raw","last_forex_catalog",
-            "monitor_snapshot","monitor_quote_v41","stream_auth_v43","vera_monitor_preferences","vera_logout_warning","vera_chart_channel"):
+            "monitor_snapshot","monitor_quote_v41","stream_auth_v43","vera_monitor_preferences","vera_logout_warning","vera_chart_channel","vera_lab_seed"):
             st.session_state.pop(k,None)
     st.session_state.analysis_owner=str(user.id)
 
@@ -276,9 +299,10 @@ def monitor_pref(key, default):
 initialize_account_storage()
 
 def navigation_pages(admin):
-    names=["Visão geral","Monitor de mercado","Analisar gráfico por foto","Simulador de opções binárias","Análise CSV","Metodologia"]
-    if admin: names.append("Administração")
-    return names
+    if admin:
+        return ["Visão geral","Monitor de mercado","Analisar gráfico por foto","Simulador de opções binárias","Laboratório de velas","Análise CSV","Metodologia","Administração"]
+    # The Academy is a study tool, not a live directional signal service.
+    return ["Visão geral","Laboratório de velas","Análise CSV","Metodologia"]
 
 def open_vera_page(destination):
     if destination in navigation_pages(is_admin):
@@ -293,7 +317,7 @@ with st.sidebar:
     page=st.radio("Navegação",pages,index=None if "vera_navigation" in st.session_state else 0,key="vera_navigation",label_visibility="collapsed",
         format_func=lambda name: {
             "Visão geral":"⌂  Visão geral","Monitor de mercado":"↗  Mercado ao vivo","Analisar gráfico por foto":"📷  Analisar foto",
-            "Simulador de opções binárias":"◇  Simulador","Análise CSV":"▤  Histórico CSV",
+            "Simulador de opções binárias":"◇  Simulador","Laboratório de velas":"◇  Laboratório de velas","Análise CSV":"▤  Histórico CSV",
             "Metodologia":"?  Metodologia","Administração":"♙  Usuários"
         }[name],on_change=remember_monitor_settings)
     st.divider()
@@ -310,7 +334,7 @@ with st.sidebar:
             st.warning("Há alterações não salvas. Tente sincronizar antes de sair.")
             st.button("Sair sem salvar",on_click=logout,args=(True,),width="stretch")
         st.button("Sair",on_click=logout,width="stretch")
-    st.caption("V.E.R.A IA · Versão 5.6")
+    st.caption("V.E.R.A IA · Versão 5.7")
 remember_monitor_settings()
 
 def chart(d, title, compact=False, target_zone=None, forming=None, minutes=None,
@@ -815,9 +839,16 @@ def queue_chart_selection(pending_key, symbol):
     st.session_state[pending_key]=symbol
 
 def dashboard_tiles(admin, market_allowed):
+    if not admin:
+        return [
+            ("lab","◇","Laboratório de velas","Explore corpo, pavios e indicadores em gráficos sintéticos.","Abrir laboratório","Laboratório de velas",True,"violet"),
+            ("csv","▤","Análise de histórico","Importe velas históricas autorizadas e examine indicadores.","Analisar CSV","Análise CSV",True,"violet"),
+            ("method","?","Guia de estudo","Conceitos de análise gráfica e limites dos indicadores.","Consultar guia","Metodologia",True,"violet"),
+        ]
     tiles=[
         ("market","↗","Mercado ao vivo","Acompanhe velas, sinais técnicos e os ativos selecionados.","Abrir monitor" if market_allowed else "Cotações restritas","Monitor de mercado",market_allowed,"ruby"),
         ("replay","◇","Simulador","Pratique a leitura de velas com pontos fictícios.","Iniciar treino","Simulador de opções binárias",True,"violet"),
+        ("lab","◇","Laboratório de velas","Confira o espaço de estudo da Academy.","Abrir laboratório","Laboratório de velas",True,"violet"),
         ("csv","▤","Análise de histórico","Importe suas próprias velas em CSV e examine os indicadores.","Analisar CSV","Análise CSV",True,"violet"),
         ("method","?","Metodologia","Conheça os critérios técnicos, a origem dos dados e os limites dos sinais.","Consultar método","Metodologia",True,"violet"),
     ]
@@ -827,16 +858,18 @@ def dashboard_tiles(admin, market_allowed):
 
 if page=="Visão geral":
     with st.container(key="vera_dashboard"):
-        st.markdown("""<section class="vera-home-banner"><div><h1>Visão geral</h1><p>Abra o mercado ao vivo, acompanhe seus ativos ou pratique com o simulador da V.E.R.A IA.</p></div><div class="vera-home-mark" aria-hidden="true">◆</div></section>""",unsafe_allow_html=True)
+        intro="Abra o mercado ao vivo, acompanhe seus ativos ou pratique com o simulador." if is_admin else "Explore exercícios didáticos, gráficos históricos e indicadores, sem dinheiro real."
+        st.markdown(f'<section class="vera-home-banner"><div><h1>{"Visão geral" if is_admin else "V.E.R.A IA Academy"}</h1><p>{intro}</p></div><div class="vera-home-mark" aria-hidden="true">◆</div></section>',unsafe_allow_html=True)
         previous_snapshot=st.session_state.get("monitor_snapshot") or {}
         previous_signature=previous_snapshot.get("signature") or ()
         previous_source=previous_signature[0] if len(previous_signature)>=3 else "—"
         previous_assets=len(previous_signature[2]) if len(previous_signature)>=3 else 0
         history_count=len(st.session_state.get("monitor_history",{}))
-        first,second,third=st.columns(3,gap="medium")
-        first.metric("Ativos na última seleção",previous_assets if previous_signature else "—")
-        second.metric("Leituras registradas",history_count)
-        third.metric("Última fonte utilizada",previous_source)
+        if is_admin:
+            first,second,third=st.columns(3,gap="medium")
+            first.metric("Ativos na última seleção",previous_assets if previous_signature else "—")
+            second.metric("Leituras registradas",history_count)
+            third.metric("Última fonte utilizada",previous_source)
         st.markdown('<div class="vera-home-section"><h2>Acessos rápidos</h2></div>',unsafe_allow_html=True)
         tiles=dashboard_tiles(is_admin,is_admin or SHARE_TWELVE or SHARE_KRAKEN)
         for offset in range(0,len(tiles),3):
@@ -846,9 +879,9 @@ if page=="Visão geral":
                     with st.container(border=True,key="vera_tile_"+slug):
                         st.markdown(f'<div class="vera-tile {style}"><span class="vera-tile-icon" aria-hidden="true">{mark}</span><h3>{title}</h3><p>{description}</p></div>',unsafe_allow_html=True)
                         st.button(button,key="vera_go_"+slug,width="stretch",type="primary" if slug=="market" else "secondary",disabled=not enabled,on_click=open_vera_page,args=(target,))
-        if not (is_admin or SHARE_KRAKEN or SHARE_TWELVE):
-            st.caption("O simulador e o histórico continuam disponíveis; as permissões de cotações dependem do administrador.")
-elif page=="Monitor de mercado":
+        if not is_admin:
+            st.caption("A Academy não oferece cotações ao vivo, sinais de entrada, ordens ou recomendações de investimento.")
+elif page=="Monitor de mercado" and is_admin:
     st.markdown("### Mercado ao vivo")
     allowed_sources=[]
     if is_admin or SHARE_KRAKEN: allowed_sources.append("Kraken")
@@ -1486,9 +1519,9 @@ tick();setInterval(tick,250);
         monitor()
     remember_monitor_settings()
 
-elif page=="Analisar gráfico por foto":
+elif page=="Analisar gráfico por foto" and is_admin:
     show_camera_analysis()
-elif page=="Simulador de opções binárias":
+elif page=="Simulador de opções binárias" and is_admin:
     hero("Treinar","Pratique a leitura da próxima vela sem utilizar dinheiro real.")
     st.markdown('<div class="demo-strip">● &nbsp; MODO DEMONSTRAÇÃO &nbsp; · &nbsp; SEM CORRETORA &nbsp; · &nbsp; PONTOS FICTÍCIOS</div>',unsafe_allow_html=True)
     with st.expander("Configurações do treino"):
@@ -1589,14 +1622,47 @@ elif page=="Simulador de opções binárias":
             st.download_button("Exportar verificações CSV",obs.to_csv(index=False).encode("utf-8"),"demonstracao_leituras.csv","text/csv",key="demo_rule_export")
     st.caption("Sessão temporária: saldo e histórico não são salvos no banco e podem ser perdidos ao atualizar a página, desconectar ou sair. Exporte os arquivos antes de fechar. Não há depósitos, saques ou execução real.")
 
+elif page=="Laboratório de velas":
+    hero("Laboratório de velas","Aprenda a ler uma vela já fechada, sem prever a seguinte.")
+    if "vera_lab_seed" not in st.session_state: st.session_state.vera_lab_seed=secrets.randbits(32)
+    if st.button("Gerar novo exercício",key="vera_lab_reset"):
+        st.session_state.vera_lab_seed=secrets.randbits(32)
+        st.session_state.pop("vera_lab_step",None)
+        st.rerun()
+    dataset=synthetic_candles("Índice didático",5,st.session_state.vera_lab_seed,count=150)
+    index=st.slider("Escolha a última vela visível",50,len(dataset),75,key="vera_lab_step")
+    data=indicators(dataset.iloc[:index].copy())
+    left,right=st.columns([2.35,1],gap="medium")
+    with left:
+        chart(data.tail(65),"Índice fictício",chart_key="vera_lab_chart",overlays=st.checkbox("Mostrar médias e bandas",value=True,key="vera_lab_overlays"))
+        st.caption("Cenário sintético, sem ligação a qualquer ativo ou preço negociável.")
+    with right:
+        candle=data.iloc[-1]
+        span=float(candle.high-candle.low)
+        body=abs(float(candle.close-candle.open))
+        upper=float(candle.high-max(candle.open,candle.close))
+        lower=float(min(candle.open,candle.close)-candle.low)
+        st.subheader("Anatomia da vela")
+        st.metric("Corpo",f"{body/span:.0%}" if span>0 else "0%")
+        st.metric("Pavio superior",f"{upper/span:.0%}" if span>0 else "0%")
+        st.metric("Pavio inferior",f"{lower/span:.0%}" if span>0 else "0%")
+        st.caption("Uma vela verde fechou acima da abertura. Uma vermelha fechou abaixo. O corpo e os pavios descrevem apenas aquele intervalo.")
+        st.divider()
+        st.markdown("**Exercício** · Nesta vela, o fechamento ficou onde em relação à abertura?")
+        choice=st.radio("Selecione sua resposta",["Acima","Abaixo","Igual"],index=None,key=f"vera_lab_quiz_{index}_{st.session_state.vera_lab_seed}")
+        correct="Acima" if candle.close>candle.open else "Abaixo" if candle.close<candle.open else "Igual"
+        if choice:
+            if choice==correct: st.success("Correto! Você interpretou uma vela já fechada.")
+            else: st.info("Compare abertura e fechamento. A resposta é: "+correct+".")
+    st.caption("Indicadores representam cálculos dos valores fictícios; não são recomendações ou previsões.")
 elif page=="Análise CSV":
-    hero("Análise de histórico","Importe suas próprias velas para estudar indicadores e confluência.")
+    hero("Análise de histórico","Importe velas para estudar indicadores de períodos concluídos.")
     c1,c2,c3=st.columns(3)
     group=c1.selectbox("Mercado",list(CATALOG)+["Outro"])
     symbol=c2.selectbox("Ativo",CATALOG[group]) if group in CATALOG else c2.text_input("Ativo","Outro")
     minutes=INTERVALS[c3.selectbox("Temporalidade",list(INTERVALS),index=1)]
     uploaded=st.file_uploader("Carregar histórico OHLC (até 5 MB)",type=["csv"])
-    st.caption("Colunas open, high, low, close; mínimo 35 velas fechadas, antigas primeiro se não houver horário. Horários sem fuso serão interpretados como UTC. Use somente dados cuja licença autorize esse uso.")
+    st.caption("Colunas open, high, low, close; mínimo 35 velas fechadas. "+("Inclua a coluna datetime com horários anteriores às últimas 24 horas. " if not is_admin else "Antigas primeiro se não houver horário. ")+"Horário sem fuso é interpretado como UTC. Use somente dados de uso autorizado.")
     if uploaded:
         if uploaded.size>5_000_000:
             st.error("Arquivo acima de 5 MB. Reduza a quantidade de velas antes de importar.")
@@ -1604,37 +1670,133 @@ elif page=="Análise CSV":
         try:
             raw=pd.read_csv(uploaded,sep=None,engine="python")
             d=indicators(raw)
-            st.caption(f"{len(d)} velas válidas • Dados históricos, não cotações atuais.")
-            detail(d,symbol,minutes,historic=True)
+            if not is_admin:
+                if "datetime" not in d.columns or d.datetime.max()>pd.Timestamp.now(tz="UTC")-pd.Timedelta(days=1):
+                    st.error("Na Academy, o CSV deve conter horários verificáveis e terminar há pelo menos 24 horas.")
+                    st.stop()
+                st.caption(f"{len(d)} velas históricas · sem sinais de entrada.")
+                chart(d.tail(120),symbol,minutes=minutes,chart_key="academy_csv_chart")
+                with st.expander("Valores dos indicadores",expanded=True):
+                    fields=[x for x in ["datetime","open","high","low","close","EMA 9","EMA 21","EMA 50","RSI 14","MACD","Sinal MACD","Banda superior","Banda inferior"] if x in d.columns]
+                    st.dataframe(d[fields].tail(50),width="stretch")
+                    st.download_button("Exportar indicadores",d[fields].to_csv(index=False).encode("utf-8"),"indicadores_historicos.csv",key="academy_csv_export")
+            else:
+                st.caption(f"{len(d)} velas válidas • Dados históricos, não cotações atuais.")
+                detail(d,symbol,minutes,historic=True)
         except Exception as e: st.error("Não foi possível analisar o CSV. Confira o separador, colunas, horários e quantidade de velas.")
     else:
         with st.container(border=True):
             st.info("Adicione um CSV para visualizar seu gráfico e indicadores.")
 
 elif page=="Administração" and is_admin:
-    hero("Administração","Gerencie quem tem permissão para acessar o terminal.")
-    try:
-        db=create_client(URL,SERVICE)
-        rows=db.table("profiles").select("id,email,status,created_at").order("created_at",desc=True).execute().data or []
-        a,b,c=st.columns(3)
-        a.metric("Cadastros",len(rows))
-        b.metric("Pendentes",sum(r["status"]=="pending" and r["email"].lower()!=ADMIN for r in rows))
-        c.metric("Aprovados",sum(r["status"]=="approved" and r["email"].lower()!=ADMIN for r in rows))
-        for row in rows:
-            with st.container(border=True):
-                x,y,z=st.columns([3,1.4,1.3])
-                x.write(row["email"])
-                if row["email"].lower()==ADMIN: y.caption("Administrador"); z.caption("Acesso principal")
+    hero("Administração","Gerencie as demonstrações e os acessos da Academy.")
+    tab_accounts,tab_marketing=st.tabs(["Cadastros e acessos","Divulgação"])
+    with tab_accounts:
+        st.caption("Liberação manual. Nenhuma cobrança, renovação automática ou integração de pagamento está ativa.")
+        try:
+            db=create_client(URL,SERVICE)
+            rows=db.table("profiles").select("id,email,status,created_at").order("created_at",desc=True).execute().data or []
+            candidates=[r for r in rows if r["email"].lower()!=ADMIN]
+            x,y,z=st.columns(3)
+            x.metric("Cadastros",len(candidates))
+            y.metric("Bloqueados",sum(r["status"]=="blocked" for r in candidates))
+            z.metric("Preço previsto",PRICE_BRL)
+            if not candidates:
+                st.info("Nenhum interessado cadastrado. Compartilhe o link público para receber solicitações.")
+            else:
+                search=st.text_input("Buscar cadastro por e-mail",key="vera_admin_search").strip().lower()
+                filtered=[r for r in candidates if search in r["email"].lower()]
+                if not filtered:
+                    st.info("Nenhum cadastro corresponde à busca.")
                 else:
-                    y.write({"pending":"Pendente","approved":"Aprovado","blocked":"Bloqueado"}.get(row["status"],row["status"]))
-                    new="blocked" if row["status"]=="approved" else "approved"
-                    if z.button("Bloquear" if new=="blocked" else "Aprovar",key="admin_"+row["id"],width="stretch"):
-                        if check_access(get_verified_user())!="admin": st.error("Não autorizado."); st.stop()
-                        db.table("profiles").update({"status":new}).eq("id",row["id"]).execute()
-                        st.rerun()
-        if not rows: st.info("Nenhum cadastro encontrado.")
-    except Exception: st.error("Não foi possível listar ou alterar usuários. Confira permissões no Supabase.")
+                    ids=[r["id"] for r in filtered]
+                    by_id={r["id"]:r for r in filtered}
+                    selected_id=st.selectbox("Selecione o cliente",ids,format_func=lambda k:by_id[k]["email"],key="vera_admin_customer")
+                    row=by_id[selected_id]
+                    target=db.auth.admin.get_user_by_id(selected_id).user
+                    if not target or (getattr(target,"email","") or "").lower()==ADMIN:
+                        raise ValueError("Conta alvo inválida.")
+                    metadata=getattr(target,"app_metadata",{}) or {}
+                    plan=plan_of(metadata)
+                    state=access_status(row["status"],metadata)
+                    with st.container(border=True):
+                        st.write(row["email"])
+                        labels={"approved":"Ativo","pending":"Aguardando liberação","blocked":"Bloqueado","expired":"Vencido"}
+                        st.markdown("**Situação:** "+labels.get(state,"Indisponível"))
+                        if not getattr(target,"email_confirmed_at",None):
+                            st.warning("O cliente ainda precisa confirmar o e-mail.")
+                        if plan:
+                            st.write("Plano: "+("Demonstração" if plan["kind"]=="trial" else "Mensal manual"))
+                            st.write("Vencimento: "+plan["expires_at"].astimezone(BRASIL).strftime("%d/%m/%Y às %H:%M"))
+                        elif state=="approved":
+                            st.caption("Acesso legado sem vencimento — pode ser convertido em um período mensal.")
+                        def verified_target():
+                            if check_access(get_verified_user())!="admin": raise PermissionError("Acesso não autorizado.")
+                            fresh=db.auth.admin.get_user_by_id(selected_id).user
+                            profile=db.table("profiles").select("status").eq("id",selected_id).single().execute().data
+                            if not fresh or (getattr(fresh,"email","") or "").lower()==ADMIN: raise ValueError("Conta inválida.")
+                            return fresh,profile["status"]
+                        if row["status"]=="blocked":
+                            if st.button("Desbloquear cadastro",key="vera_unblock_"+selected_id,width="stretch"):
+                                verified_target()
+                                db.table("profiles").update({"status":"pending"}).eq("id",selected_id).execute()
+                                st.rerun()
+                        else:
+                            b1,b2=st.columns(2)
+                            if b1.button("Liberar 7 dias grátis",key="vera_trial_"+selected_id,disabled=not can_trial(metadata) or not bool(getattr(target,"email_confirmed_at",None)),width="stretch",type="primary"):
+                                fresh,status=verified_target()
+                                if status=="blocked" or not getattr(fresh,"email_confirmed_at",None): raise PermissionError("Cadastro indisponível.")
+                                record=grant_membership(getattr(fresh,"app_metadata",{}) or {},"trial")
+                                db.auth.admin.update_user_by_id(selected_id,{"app_metadata":{MEMBERSHIP_KEY:record}})
+                                st.session_state.vera_admin_notice="Demonstração liberada por sete dias."
+                                st.rerun()
+                            if b2.button("Bloquear acesso",key="vera_block_"+selected_id,width="stretch"):
+                                verified_target()
+                                db.table("profiles").update({"status":"blocked"}).eq("id",selected_id).execute()
+                                st.rerun()
+                            st.divider()
+                            agreed=st.checkbox("Confirmo que esta liberação de 30 dias está autorizada (cortesia ou pagamento previamente verificado).",key="vera_month_confirm_"+selected_id)
+                            if st.button("Liberar / renovar 30 dias",key="vera_month_"+selected_id,disabled=not agreed or not bool(getattr(target,"email_confirmed_at",None)),width="stretch"):
+                                fresh,status=verified_target()
+                                if status=="blocked" or not getattr(fresh,"email_confirmed_at",None): raise PermissionError("Cadastro indisponível.")
+                                record=grant_membership(getattr(fresh,"app_metadata",{}) or {},"monthly")
+                                db.auth.admin.update_user_by_id(selected_id,{"app_metadata":{MEMBERSHIP_KEY:record}})
+                                st.session_state.vera_admin_notice="Período mensal concedido; vencimento atualizado."
+                                st.session_state.pop("vera_month_confirm_"+selected_id,None)
+                                st.rerun()
+            if st.session_state.get("vera_admin_notice"):
+                st.success(st.session_state.pop("vera_admin_notice"))
+        except Exception:
+            st.error("Não foi possível consultar ou alterar os acessos. Verifique as permissões do administrador no Supabase.")
+    with tab_marketing:
+        st.subheader("Link de apresentação")
+        st.code("https://ai-trader-pro-ak7hgpgewsmcucmxawqdrj.streamlit.app/",language=None)
+        st.caption("Divulgue a Academy para recrutar participantes da fase de demonstração. Não divulgue nem venda o monitor privado.")
+        st.markdown("**Mensagem para WhatsApp**")
+        st.code("Estou convidando pessoas para testar a V.E.R.A IA Academy. Aprenda a interpretar velas, explore indicadores e pratique com gráficos fictícios, sem usar dinheiro real. Solicite uma demonstração gratuita de 7 dias no link. Acesso sujeito à aprovação.",language=None)
+        st.markdown("**Legenda para Instagram e TikTok**")
+        st.code("Você sabe o que o corpo e os pavios de uma vela representam? Conheça a V.E.R.A IA Academy: um laboratório de estudos com gráficos didáticos e indicadores históricos. Solicite sua demonstração gratuita na página do perfil. Sem sinais ao vivo ou promessa de lucro.",language=None)
+        st.markdown("**Roteiro de vídeo curto (25 segundos)**")
+        st.code("0–5 s: Mostre uma vela fictícia e pergunte: o que significam os pavios?\n5–15 s: Abra o Laboratório e destaque corpo, pavios e fechamento.\n15–20 s: Mostre a atividade de interpretação de uma vela fechada.\n20–25 s: Convide a solicitar a demonstração gratuita; explique que é uma ferramenta de estudos, não de sinais.",language=None)
+        st.markdown("**Checklist antes de cobrar**")
+        st.markdown("- Testar com pequenos grupos e confirmar a qualidade do serviço.\n- Verificar enquadramento legal, direitos de dados e aceitação da plataforma de pagamentos.\n- Definir condições de acesso, cancelamento, privacidade e suporte.\n- Configurar checkout e confirmação segura do pagamento; não há cobrança ativa nesta versão.")
+        st.info("Preço de lançamento previsto: "+PRICE_BRL+"/mês. Não prometa resultado financeiro.")
 
+elif not is_admin:
+    hero("Guia de estudo","Conceitos básicos de análise gráfica, sem recomendar operações.")
+    st.markdown("""**Velas:** descrevem abertura, máxima, mínima e fechamento dentro de um intervalo.
+
+**Corpo e pavios:** o corpo é a distância entre abertura e fechamento; os pavios mostram as extremidades além do corpo.
+
+**Médias móveis:** resumem valores observados em períodos anteriores. São descritivas, não previsões.
+
+**RSI:** indicador de força relativa calculado com os movimentos anteriores.
+
+**MACD:** compara médias exponenciais para descrever mudanças no movimento observado.
+
+**Bandas de Bollinger:** descrevem a dispersão histórica ao redor de uma média.
+
+Os indicadores podem divergir e não antecipam com certeza o comportamento futuro. A Academy utiliza exercícios fictícios e arquivos históricos autorizados; não oferece sinais de entrada ou execução de operações.""")
 else:
     hero("Metodologia","Entenda os indicadores e os limites de cada leitura.")
     st.markdown("""**Rompimento:** fechamento acima da máxima ou abaixo da mínima das 20 velas fechadas anteriores.
