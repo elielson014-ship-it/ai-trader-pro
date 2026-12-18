@@ -273,7 +273,7 @@ def broker_chart(d, symbol, minutes, forming=None):
     if not data: return False
     html="""<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"><style>
 html,body,#chart{margin:0;width:100%;height:100%;overflow:hidden;background:#0b1422}
-#label{position:absolute;top:8px;left:12px;color:#a8bdd4;font:12px system-ui;pointer-events:none}
+#label{position:absolute;top:8px;left:12px;color:#a8bdd4;font:600 12px system-ui;pointer-events:none;background:#101e30cc;padding:6px 10px;border-radius:6px}
 </style></head><body><div id="chart"></div><div id="label">__LABEL__</div>
 <script src="https://unpkg.com/lightweight-charts@4.2.3/dist/lightweight-charts.standalone.production.js"></script>
 <script>
@@ -282,16 +282,16 @@ const root=document.getElementById('chart');
 const chart=LightweightCharts.createChart(root,{width:root.clientWidth,height:root.clientHeight,
 layout:{background:{type:'solid',color:'#0b1422'},textColor:'#a8bdd4'},
 grid:{vertLines:{color:'#1b2a3c'},horzLines:{color:'#1b2a3c'}},
-rightPriceScale:{borderColor:'#304056'},
+rightPriceScale:{borderColor:'#304056',scaleMargins:{top:0.13,bottom:0.13}},
 timeScale:{borderColor:'#304056',timeVisible:true,secondsVisible:false,rightOffset:5},
 handleScroll:{mouseWheel:true,pressedMouseMove:true},handleScale:{mouseWheel:true,pinch:true}});
 const candles=chart.addCandlestickSeries({upColor:'#26c998',downColor:'#f05268',
 borderUpColor:'#26c998',borderDownColor:'#f05268',wickUpColor:'#26c998',wickDownColor:'#f05268'});
-candles.setData(__DATA__);chart.timeScale().fitContent();
+candles.setData(__DATA__);chart.timeScale().setVisibleLogicalRange({from:Math.max(0,__COUNT__-42),to:__COUNT__+4});
 new ResizeObserver(()=>chart.resize(root.clientWidth,root.clientHeight)).observe(root);
 }else{document.getElementById('label').textContent='Biblioteca do gráfico indisponível; verifique a conexão.'}
 </script></body></html>"""
-    html=html.replace("__DATA__",json.dumps(data,separators=(",",":"))).replace("__LABEL__",symbol.replace("<","").replace(">","")[:30]+" · M"+str(minutes))
+    html=html.replace("__DATA__",json.dumps(data,separators=(",",":"))).replace("__LABEL__",symbol.replace("<","").replace(">","")[:30]+" · M"+str(minutes)+" · Fonte externa (não Hiove)").replace("__COUNT__",str(len(data)))
     components.html(html,height=530,scrolling=False)
     return True
 
@@ -433,7 +433,7 @@ if page=="Monitor de mercado":
             extra=st.text_input("Adicionar símbolo não listado (opcional)",placeholder="Ex.: GBP/CHF ou IBM",key="extra_symbol_"+category).strip().upper()
             st.caption("Até 20 ativos; EUR/USD pode receber o fluxo de preços de teste. Os demais dependem das consultas REST: 1 minuto para um ativo ou 5 minutos em lista múltipla. A vela do gráfico pode usar uma consulta adicional por minuto. Limite compartilhado: 6 novas consultas/minuto e 720/24h. Desligue a atualização automática para poupar créditos. A fonte pode limitar antes disso.")
         else:
-            st.caption("Kraken: recepção contínua de preços quando disponível; o gráfico é atualizado aproximadamente a cada 8 segundos para reduzir travamentos. Histórico via REST, mais lento. Sem chave.")
+            st.caption("Kraken: recepção contínua de preços quando disponível; o gráfico é redesenhado aproximadamente a cada 15 segundos para reduzir travamentos. Não corresponde às cotações da Hiove. Histórico via REST, mais lento. Sem chave.")
         st.markdown("**Usar ao lado da corretora**")
         st.caption("Abra cada página em uma janela própria. No Windows, use Win + ← e Win + → para dividir a tela. Recolha o menu lateral se precisar. O app não acessa contas nem executa ordens.")
         if source=="Twelve Data" and category=="Forex":
@@ -473,7 +473,7 @@ if page=="Monitor de mercado":
         st.info("Escolha pelo menos um ativo para analisar.")
         st.stop()
     streaming_allowed=auto and (source=="Kraken" or any(s in TWELVE_TRIAL for s in symbols))
-    @st.fragment(run_every=8 if streaming_allowed else 20)
+    @st.fragment(run_every=15 if streaming_allowed else 30)
     def monitor():
         # Keep the prior bounded permission recheck interval even with faster chart repaint.
         auth_key=(str(user.id),source)
@@ -509,7 +509,7 @@ if page=="Monitor de mercado":
         due=bool(new_selection or manual)
         if auto and not new_selection:
             checked=snapshot["checked_at"]
-            due=due or (cycle_now-checked).total_seconds()>=(45 if source=="Kraken" else 30)
+            due=due or (cycle_now-checked).total_seconds()>=(60 if source=="Kraken" else 60)
             if source=="Kraken":
                 due=due or bucket!=checked.floor(f"{minutes}min")
         if due:
