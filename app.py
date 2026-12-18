@@ -323,10 +323,10 @@ if(window.LightweightCharts){
      if(disposed)return;
      status.textContent='Conectando Kraken…';
      ws=new WebSocket('wss://ws.kraken.com/v2');
-     ws.onopen=()=>{retry=0;ws.send(JSON.stringify({method:'subscribe',params:{channel:'ohlc',symbol:['__SYMBOL__'],interval:__MINUTES__,snapshot:true}}));};
+     ws.onopen=()=>{retry=0;status.textContent='Conectado · aguardando preços';ws.send(JSON.stringify({method:'subscribe',params:{channel:'ohlc',symbol:['__SYMBOL__'],interval:__MINUTES__,snapshot:true}}));};
      ws.onmessage=event=>{
        let msg;try{msg=JSON.parse(event.data)}catch(e){return}
-       if(msg.method==='subscribe'&&msg.success===false){status.textContent='Fluxo indisponível';return}
+       if(msg.method==='subscribe'&&msg.success===false){status.textContent='Fluxo indisponível para este período';return}
        if(msg.channel!=='ohlc'||!Array.isArray(msg.data))return;
        for(const row of msg.data){
          if(row.symbol!=='__SYMBOL__'||Number(row.interval)!==__MINUTES__)continue;
@@ -343,6 +343,8 @@ if(window.LightweightCharts){
      ws.onclose=()=>{status.textContent='Reconectando…';if(!disposed)setTimeout(connect,Math.min(15000,1000*2**Math.min(retry++,4)))};
    }
    connect();
+   // Keep the graph mounted across ordinary Streamlit refresh cycles.
+   // Price movements come from the exchange stream; never animate fake candles.
    window.addEventListener('pagehide',()=>{disposed=true;if(ws)ws.close()});
  }
  new ResizeObserver(()=>chart.resize(root.clientWidth,root.clientHeight)).observe(root);
@@ -536,7 +538,7 @@ if page=="Monitor de mercado":
         st.info("Escolha pelo menos um ativo para analisar.")
         st.stop()
     streaming_allowed=auto and (source=="Kraken" or any(s in TWELVE_TRIAL for s in symbols))
-    @st.fragment(run_every=(30 if source=="Kraken" else 8 if streaming_allowed else 30))
+    @st.fragment(run_every=(300 if source=="Kraken" and streaming_allowed else 30 if source=="Kraken" else 8 if streaming_allowed else 30))
     def monitor():
         # Keep the prior bounded permission recheck interval even with faster chart repaint.
         auth_key=(str(user.id),source)
