@@ -496,8 +496,10 @@ def trend_direction(d):
     slow=d["EMA 50"] if "EMA 50" in d.columns else c.ewm(span=50,adjust=False,min_periods=50).mean()
     mid=d["EMA 21"]
     warm=np.arange(len(d))>=53
-    rising=(slow.shift(1)>slow.shift(2))&(slow.shift(2)>slow.shift(3))&(slow.shift(3)>slow.shift(4))
-    falling=(slow.shift(1)<slow.shift(2))&(slow.shift(2)<slow.shift(3))&(slow.shift(3)<slow.shift(4))
+    # Require a genuine prior EMA50 slope, without suppressing legitimate
+    # early trend continuations for three consecutive extra bars.
+    rising=slow.shift(1)>slow.shift(3)
+    falling=slow.shift(1)<slow.shift(3)
     up=warm&(mid.shift(1)>slow.shift(1))&rising&(c>slow)
     down=warm&(mid.shift(1)<slow.shift(1))&falling&(c<slow)
     return pd.Series(np.select([up,down],[1,-1],default=0),index=d.index)
@@ -553,8 +555,15 @@ def _evaluate_rules(d,minutes=None):
     trend=trend_direction(d)
     patterns=candle_patterns(d,minutes)
     sign=np.sign(scores)
-    # All trigger paths share the same mandatory confirmation filters.
-    ready &= (sign!=0)&(trend==sign)&(patterns["direction"]==sign)
+    # A closed directional breakout/retest candle is itself a price-action
+    # confirmation when its real body covers >= half its range. Do not
+    # require an additional unrelated engulfing/hammer pattern on that bar.
+    span=d.high-d.low
+    body=d.close-d.open
+    directional_body=(span>0)&(body.abs()>=span*0.5)&(np.sign(body)==sign)
+    price_action=checks[[TRIGGER_BREAKOUT,TRIGGER_PULLBACK]].eq(sign,axis=0).any(axis=1)
+    confirmed=(patterns["direction"]==sign)|(price_action&directional_body)
+    ready &= (sign!=0)&(trend==sign)&confirmed
     return checks,scores,ready,trend,patterns
 
 
