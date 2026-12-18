@@ -3,6 +3,8 @@ import math
 import time
 import re
 import secrets
+import json
+from html import escape as html_escape
 from concurrent.futures import ThreadPoolExecutor
 from io import BytesIO
 from datetime import datetime
@@ -148,7 +150,7 @@ if not user:
                         create_client(URL,ANON).auth.sign_up({"email":email2.strip(),"password":p1})
                         st.success("Solicitação recebida. Confirme seu e-mail, se solicitado, e aguarde a aprovação.")
                     except Exception: st.error("Não foi possível concluir o cadastro.")
-        st.caption("Acesso sujeito à aprovação. Sem conexão com corretoras. • Versão 4.6")
+        st.caption("Acesso sujeito à aprovação. Sem conexão com corretoras. • Versão 4.7")
     st.stop()
 
 email=(getattr(user,"email","") or "").lower()
@@ -179,7 +181,7 @@ if st.session_state.get("analysis_owner") != str(user.id):
     st.session_state.pop("vera_navigation",None)
     st.session_state.analysis_owner = str(user.id)
 def monitor_pref_key(key):
-    return (key in {"simple_market","monitor_period","monitor_auto_v41","monitor_sound","chart_overlays","catalog_show"}
+    return (key in {"simple_market","monitor_period","monitor_auto_v41","monitor_sound","chart_overlays","catalog_show","vera_portable_enabled"}
             or key.startswith(("selection_","detail_","monitor_source_","extra_symbol_")))
 
 def remember_monitor_settings():
@@ -218,7 +220,7 @@ with st.sidebar:
     with st.expander("Minha conta"):
         st.write(email)
         st.button("Sair",on_click=logout,width="stretch")
-    st.caption("V.E.R.A IA · Versão 4.6")
+    st.caption("V.E.R.A IA · Versão 4.7")
 
 def chart(d, title, compact=False, target_zone=None, forming=None, minutes=None,
           terminal=False, overlays=True, closing_at=None, chart_key=None, forming_sampled=False):
@@ -814,6 +816,30 @@ def other_active_alerts(opportunities, details, selected, opening_signals, minut
         visible.append((asset,row,direction,label))
     return visible
 
+def portable_signal_payload(details, opening_signals, source, minutes, now, auto):
+    """Minimal read-only session data; no user identifiers, credentials or orders."""
+    signals=[]
+    for symbol,recorded in opening_signals.items():
+        if symbol not in details: continue
+        _,active,direction,expiry=details[symbol]
+        if not active or direction not in ("CALL","PUT") or expiry is None: continue
+        target=expiry-pd.Timedelta(minutes=minutes)
+        if recorded is None or recorded>now or not target<=now<expiry: continue
+        if not timely_signal(target,recorded,target): continue
+        signals.append({"asset":symbol,"source":source,"minutes":minutes,"direction":direction,
+                        "target":int(target.timestamp()*1000),"issued":int(recorded.timestamp()*1000),
+                        "expires":int(expiry.timestamp()*1000)})
+    signals.sort(key=lambda item:item["issued"],reverse=True)
+    return {"version":1,"generatedAt":int(now.timestamp()*1000),"automatic":bool(auto),
+            "signals":signals[:MAX_WATCHLIST]}
+
+def emit_portable_signals(details,opening_signals,source,minutes,auto):
+    # Only the local Chrome extension reads this inert marker from the
+    # authorized monitor page. It is absent when the opt-in is disabled.
+    payload=portable_signal_payload(details,opening_signals,source,minutes,pd.Timestamp.now(tz="UTC"),auto)
+    encoded=html_escape(json.dumps(payload,ensure_ascii=False,separators=(",",":")))
+    st.markdown(f'<div id="vera-portable-v1" style="display:none" aria-hidden="true">{encoded}</div>',unsafe_allow_html=True)
+
 def queue_chart_selection(pending_key, symbol):
     # Notification buttons belong to a fragment; do not mutate a widget
     # owned by the full application from that fragment's callback.
@@ -890,6 +916,7 @@ elif page=="Monitor de mercado":
         source=st.selectbox("Fonte de cotações",choices,index=None,key=source_key,disabled=len(choices)==1)
         audio=st.checkbox("🔊 Alertas sonoros automáticos (CALL e PUT)",value=bool(monitor_pref("monitor_sound",True)),key="monitor_sound")
         st.caption("O navegador pode exigir um clique na página para reproduzir o som.")
+        portable=st.toggle("🤖 Robô flutuante",value=bool(monitor_pref("vera_portable_enabled",False)),key="vera_portable_enabled",help="Autoriza a extensão local da V.E.R.A IA a ler somente os sinais confirmados desta página. Mantenha o monitor aberto.")
         extra=""
         if source in ("Twelve Data","biquote"):
             extra_key="extra_symbol_"+source+"_"+category
@@ -1151,6 +1178,8 @@ elif page=="Monitor de mercado":
                        and details[row["Ativo"]][2] in ("CALL","PUT")
                        and details[row["Ativo"]][3] is not None
                        and now<details[row["Ativo"]][3]]
+        if portable:
+            emit_portable_signals(details,opening_signals,source,minutes,auto)
         if details:
             requested=st.session_state.get(chart_selection_key,symbols[0])
             selected=requested if requested in details else next(iter(details))
