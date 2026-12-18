@@ -9,9 +9,9 @@ class AlertTest(unittest.TestCase):
         self.target = self.start + pd.Timedelta(minutes=5)
         self.expiry = self.target + pd.Timedelta(minutes=5)
     def test_current_and_threshold(self):
-        self.assertEqual(alert_direction(3,self.start,5,self.target),('CALL',self.expiry))
+        self.assertEqual(alert_direction(4,self.start,5,self.target),('CALL',self.expiry))
         self.assertEqual(alert_direction(-4,self.start,5,self.target),('PUT',self.expiry))
-        for score in range(-2,3): self.assertEqual(alert_direction(score,self.start,5,self.target)[0],'AGUARDAR')
+        for score in range(-3,4): self.assertEqual(alert_direction(score,self.start,5,self.target)[0],'AGUARDAR')
     def test_expired_future_and_queued(self):
         self.assertEqual(alert_direction(4,self.start,5,self.expiry),('AGUARDAR',None))
         self.assertEqual(alert_direction(-4,self.start,5,self.target-pd.Timedelta(seconds=1)),('AGUARDAR',None))
