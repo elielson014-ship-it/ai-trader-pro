@@ -13,16 +13,19 @@ class IntegrityTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError,'Horários'): normalize(raw)
         duplicate=pd.DataFrame([[1,1,2,2,1]],columns=['open',' Open ','close','high','low'])
         with self.assertRaisesRegex(ValueError,'duplicadas'): normalize(duplicate)
-    def test_historical_check_requires_trigger_and_four_checks_with_cooldown(self):
+    def test_historical_check_level_trigger_and_cooldown(self):
         count=40
         d=pd.DataFrame({"datetime":pd.date_range("2026-01-01",periods=count,freq="5min",tz="UTC"),
             "open":list(range(100,140)),"close":[i+.5 for i in range(100,140)],
             "high":[i+.7 for i in range(100,140)],"low":[i-.1 for i in range(100,140)],
             "EMA 9":2,"EMA 21":1,"MACD":2,"Sinal MACD":1,"RSI 14":60})
         self.assertEqual(historical_check(d,5),(3,3))
-        # A three-vote rule must never qualify.
+        # A breakout is independently sufficient even with three votes.
         d["RSI 14"]=50
         d["MACD"]=d["Sinal MACD"]
+        self.assertEqual(historical_check(d,5),(3,3))
+        d["high"]+=10 # no breakout; no crossover either
+        d["low"]-=10
         self.assertEqual(historical_check(d,5),(0,0))
     def test_historical_check_excludes_gaps(self):
         p=list(range(100,160))
