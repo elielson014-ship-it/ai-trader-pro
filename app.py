@@ -368,8 +368,8 @@ if(window.LightweightCharts){
        status.style.color='#f0c77a';
      }finally{restBusy=false}
    }
-   setInterval(pollQuote,3000);
-   setTimeout(pollQuote,1200);
+   setInterval(pollQuote,1500);
+   setTimeout(pollQuote,250);
    setInterval(()=>{if(!disposed&&lastTickAt&&Date.now()-lastTickAt>15000){status.textContent='Sem preços recentes · aguardando';status.style.color='#f0c77a'}},3000);
    window.addEventListener('pagehide',()=>{disposed=true;if(connection)connection.stop().catch(()=>{})});
  }
