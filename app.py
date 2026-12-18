@@ -14,10 +14,11 @@ import pandas as pd
 import plotly.graph_objects as go
 from supabase import create_client
 from demo import INITIAL_BALANCE, synthetic_candles, new_replay, visible, register_choice, advance, rate, monitor_observe, alert_wav, replay_reading
-from alerting import alert_direction, target_timing, LABELS, MIN_CONFLUENCE, TOTAL_CONFLUENCES
+from alerting import alert_direction, target_timing, LABELS, MIN_CONFLUENCE, TOTAL_CONFLUENCES, valid_record
 from quota import MAX_WATCHLIST, RequestBudget, LocalQuotaWait
+from persistence import AccountStore, clean_preferences, pref_key, merge_history
 from streaming import LiveFeed, TWELVE_TRIAL
-from market import ProviderRateLimit, CATALOG, KRAKEN, INTERVALS, fetch_market, fetch_forex_catalog, closed_candles, freshness, indicators, assessment, historical_check, market_snapshot, forming_candle, fetch_twelve_quote, trigger_description
+from market import ProviderRateLimit, CATALOG, KRAKEN, INTERVALS, fetch_market, fetch_forex_catalog, closed_candles, freshness, indicators, assessment, historical_check, market_snapshot, forming_candle, fetch_twelve_quote, trigger_description, strong_confluence
 
 st.set_page_config(page_title="V.E.R.A IA", page_icon="🔮", layout="wide", initial_sidebar_state="expanded")
 st.markdown("""
@@ -97,7 +98,14 @@ def brand():
 def hero(title, description):
     st.markdown(f'<div class="hero"><h1>{title}</h1><p>{description}</p></div>',unsafe_allow_html=True)
 
-def logout():
+def logout(discard=False):
+    if not discard and "remember_monitor_settings" in globals():
+        remember_monitor_settings()
+        flush_account_state(force=True)
+        if (st.session_state.get("vera_dirty_history") or st.session_state.get("vera_dirty_prefs")
+            or (st.session_state.get("vera_storage_error") and st.session_state.get("vera_monitor_preferences"))):
+            st.session_state["vera_logout_warning"]=True
+            return
     try: st.session_state.auth_api.auth.sign_out()
     except Exception: pass
     st.session_state.clear()
@@ -150,7 +158,7 @@ if not user:
                         create_client(URL,ANON).auth.sign_up({"email":email2.strip(),"password":p1})
                         st.success("Solicitação recebida. Confirme seu e-mail, se solicitado, e aguarde a aprovação.")
                     except Exception: st.error("Não foi possível concluir o cadastro.")
-        st.caption("Acesso sujeito à aprovação. Sem conexão com corretoras. • Versão 4.9")
+        st.caption("Acesso sujeito à aprovação. Sem conexão com corretoras. • Versão 5.0")
     st.stop()
 
 email=(getattr(user,"email","") or "").lower()
@@ -175,25 +183,95 @@ if access not in ("admin","approved"):
     st.error("Acesso bloqueado." if access=="blocked" else "Seu cadastro está aguardando aprovação ou confirmação de e-mail.")
     st.stop()
 if st.session_state.get("analysis_owner") != str(user.id):
-    for k in ("demo_replay", "demo_meta", "monitor_history", "monitor_last_raw", "last_forex_catalog", "monitor_snapshot", "monitor_quote_v41", "stream_auth_v43"):
-        st.session_state.pop(k, None)
-    st.session_state.pop("vera_monitor_preferences",None)
-    st.session_state.pop("vera_navigation",None)
-    st.session_state.analysis_owner = str(user.id)
-def monitor_pref_key(key):
-    return (key in {"simple_market","monitor_period","monitor_auto_v41","monitor_sound","chart_overlays","catalog_show","vera_portable_enabled"}
-            or key.startswith(("selection_","detail_","monitor_source_","extra_symbol_")))
+    for k in list(st.session_state.keys()):
+        if pref_key(k) or k.startswith(("vera_storage_","vera_dirty_")) or k in (
+            "demo_replay","demo_meta","monitor_history","monitor_last_raw","last_forex_catalog",
+            "monitor_snapshot","monitor_quote_v41","stream_auth_v43","vera_monitor_preferences","vera_logout_warning"):
+            st.session_state.pop(k,None)
+    st.session_state.analysis_owner=str(user.id)
+
+
+def merge_restored_history(restored):
+    local=st.session_state.setdefault("monitor_history",{})
+    for key,item in restored.items():
+        previous=local.get(key,{})
+        # Opening samples are only in memory; preserve them if the direction agrees.
+        samples={k:v for k,v in previous.items() if k.startswith("_")} if previous.get("Leitura")==item.get("Leitura") else {}
+        local[key]={**item,**samples}
+
+
+def initialize_account_storage(force=False):
+    state=st.session_state
+    if state.get("vera_storage_loaded"): return
+    if not force and time.monotonic()<state.get("vera_storage_retry_at",0): return
+    try:
+        store=state.get("vera_storage_store")
+        if store is None:
+            store=AccountStore(create_client(URL,SERVICE).storage,str(user.id))
+            state["vera_storage_store"]=store
+        prefs,history=store.load()
+        local_prefs=clean_preferences(state.get("vera_monitor_preferences",{}))
+        local_history=dict(state.get("monitor_history",{}))
+        # A recovered account's settings override any temporary defaults.
+        restored=prefs or local_prefs
+        for key in list(state.keys()):
+            if pref_key(key): state.pop(key,None)
+        state["vera_monitor_preferences"]=dict(restored)
+        if "vera_navigation" in restored:
+            state["vera_navigation"]=restored["vera_navigation"]
+        # Merge, rather than replace, pending unsaved records and outcomes.
+        combined=merge_history(history,local_history)
+        merge_restored_history(combined)
+        local_delta={key for key,item in combined.items() if key not in history or item!=history[key]}
+        state.setdefault("vera_dirty_history",set()).update(local_delta)
+        state["vera_dirty_prefs"]={} if prefs else dict(local_prefs)
+        state["vera_storage_loaded"]=True
+        state["vera_storage_error"]=False
+    except Exception:
+        state["vera_storage_loaded"]=False
+        state["vera_storage_error"]=True
+        state["vera_storage_retry_at"]=time.monotonic()+15
+
+
+def flush_account_state(force=False):
+    state=st.session_state
+    if not state.get("vera_storage_loaded"): return
+    keys=set(state.get("vera_dirty_history",set()))
+    pref_patch=dict(state.get("vera_dirty_prefs",{}))
+    if not keys and not pref_patch: return
+    if not force and time.monotonic()<state.get("vera_storage_retry_at",0): return
+    history=state.get("monitor_history",{})
+    try:
+        prefs,saved=state["vera_storage_store"].save(pref_patch,{k:history[k] for k in keys if k in history})
+        merge_restored_history(saved)
+        state["vera_monitor_preferences"]={**prefs,**state.get("vera_monitor_preferences",{})}
+        state["vera_dirty_history"]=set()
+        state["vera_dirty_prefs"]={}
+        state["vera_storage_error"]=False
+        state["vera_logout_warning"]=False
+    except Exception:
+        state["vera_storage_error"]=True
+        state["vera_storage_retry_at"]=time.monotonic()+10
+
 
 def remember_monitor_settings():
-    stored=dict(st.session_state.get("vera_monitor_preferences",{}))
-    for key in list(st.session_state.keys()):
-        if isinstance(key,str) and monitor_pref_key(key):
-            value=st.session_state[key]
-            stored[key]=list(value) if isinstance(value,list) else value
-    st.session_state["vera_monitor_preferences"]=stored
+    state=st.session_state
+    stored=dict(state.get("vera_monitor_preferences",{}))
+    current=clean_preferences({key:state[key] for key in list(state.keys()) if pref_key(key)})
+    patch={key:value for key,value in current.items() if stored.get(key)!=value}
+    if patch:
+        stored.update(patch)
+        state["vera_monitor_preferences"]=stored
+        if state.get("vera_storage_loaded"):
+            state.setdefault("vera_dirty_prefs",{}).update(patch)
+    flush_account_state()
+
 
 def monitor_pref(key, default):
     return st.session_state.get("vera_monitor_preferences",{}).get(key,default)
+
+
+initialize_account_storage()
 
 def navigation_pages(admin):
     names=["Visão geral","Monitor de mercado","Simulador de opções binárias","Análise CSV","Metodologia"]
@@ -202,8 +280,8 @@ def navigation_pages(admin):
 
 def open_vera_page(destination):
     if destination in navigation_pages(is_admin):
-        remember_monitor_settings()
         st.session_state["vera_navigation"]=destination
+        remember_monitor_settings()
 
 pages=navigation_pages(is_admin)
 if st.session_state.get("vera_navigation") not in pages:
@@ -219,8 +297,19 @@ with st.sidebar:
     st.divider()
     with st.expander("Minha conta"):
         st.write(email)
+        if st.session_state.get("vera_storage_error"):
+            st.warning("Armazenamento indisponível. Alterações ainda não sincronizadas.")
+            if st.button("Tentar sincronizar",key="vera_storage_retry",width="stretch"):
+                st.session_state["vera_storage_retry_at"]=0
+                st.rerun()
+        elif st.session_state.get("vera_storage_loaded"):
+            st.caption("Configurações e sinais salvos na conta.")
+        if st.session_state.get("vera_logout_warning"):
+            st.warning("Há alterações não salvas. Tente sincronizar antes de sair.")
+            st.button("Sair sem salvar",on_click=logout,args=(True,),width="stretch")
         st.button("Sair",on_click=logout,width="stretch")
-    st.caption("V.E.R.A IA · Versão 4.9")
+    st.caption("V.E.R.A IA · Versão 5.0")
+remember_monitor_settings()
 
 def chart(d, title, compact=False, target_zone=None, forming=None, minutes=None,
           terminal=False, overlays=True, closing_at=None, chart_key=None, forming_sampled=False):
@@ -379,7 +468,7 @@ def registered_signal_markers(history, source, symbol, minutes, bar_times):
         entry=record.get("Aviso de abertura UTC")
         observed=record.get("Leitura observada UTC",entry)
         direction=record.get("Leitura")
-        if abs(record.get("Confluência",0))<MIN_CONFLUENCE: continue
+        if not valid_record(record): continue
         if direction not in ("CALL","PUT") or observed is None: continue
         if not target<=observed<target+pd.Timedelta(minutes=minutes): continue
         timely=entry is not None and timely_signal(target,entry,target)
@@ -388,7 +477,7 @@ def registered_signal_markers(history, source, symbol, minutes, bar_times):
         marks.append({"time":stamp,"position":"belowBar" if direction=="CALL" else "aboveBar",
                       "color":("#00e69b" if direction=="CALL" else "#ff5964") if timely else "#9e91b0",
                       "shape":"arrowUp" if direction=="CALL" else "arrowDown",
-                      "text":direction if timely else direction+" · leitura"})
+                      "text":(direction+" · FORTE" if record.get("Força")=="Forte" else direction) if timely else direction+" · leitura"})
         # Only confirmed opening alerts get a final outcome; gray readings are not entries.
         # monitor_observe records the result only after the exact target candle closes.
         result=record.get("Avaliação")
@@ -404,7 +493,7 @@ def registered_signal_markers(history, source, symbol, minutes, bar_times):
 def broker_chart(d, symbol, minutes, forming=None, source=None, signal_history=None, overlays=False, auto=True):
     import json
     import streamlit.components.v1 as components
-    bars=pd.concat([d.tail(90),forming] if forming is not None and not forming.empty else [d.tail(90)],ignore_index=True)
+    bars=pd.concat([d.tail(300),forming] if forming is not None and not forming.empty else [d.tail(300)],ignore_index=True)
     if "datetime" not in bars.columns: return False
     bars=bars.dropna(subset=["datetime","open","high","low","close"]).sort_values("datetime").drop_duplicates("datetime",keep="last")
     data=[{"time":int(pd.Timestamp(r.datetime).timestamp()),"open":float(r.open),"high":float(r.high),"low":float(r.low),"close":float(r.close)} for r in bars.itertuples()]
@@ -415,7 +504,7 @@ def broker_chart(d, symbol, minutes, forming=None, source=None, signal_history=N
         for name,color in [("EMA 9","#53bdfa"),("EMA 21","#edc45c"),("Banda superior","#907ba5"),("Banda inferior","#907ba5")]:
             if name not in d.columns: continue
             points=[{"time":int(pd.Timestamp(row["datetime"]).timestamp()),"value":float(row[name])}
-                    for _,row in d.tail(90).iterrows()
+                    for _,row in d.tail(300).iterrows()
                     if pd.notna(row[name]) and math.isfinite(float(row[name]))]
             if points:
                 indicator_lines.append({"name":name,"color":color,"data":points})
@@ -639,7 +728,7 @@ def detail(d,symbol, minutes, active=True, historic=False, compact=False, live_d
         else:
             draw_analysis_chart()
         if simple:
-            st.caption("Sinais: mínimo de 4/6 confluências, com rompimento ou cruzamento de médias confirmado; uma vela de intervalo por ativo, fonte e período. ✓ WIN / ✕ LOSS: resultado técnico da vela fechada dos avisos de abertura. Setas cinza: leituras tardias, sem aviso de entrada.")
+            st.caption("Sinais: rompimento ou toque com rejeição confirmado; cruzamento isolado exige 4/7. Rompimento + cruzamento na mesma direção: FORTE. Uma vela de intervalo por ativo, fonte e período. ✓ WIN / ✕ LOSS: resultado técnico da vela fechada dos avisos de abertura. Setas cinza: leituras tardias, sem aviso de entrada.")
             st.caption("Transmissão não mede o atraso da corretora. Indicadores usam velas fechadas da consulta; não há garantia de entrada ou execução. Opções binárias têm alto risco.")
         if target_zone is not None: st.caption("Área colorida: intervalo da vela-alvo. A vela em formação, quando disponível, usa dados recebidos da fonte.")
         with st.expander("Indicadores e detalhes técnicos"):
@@ -654,7 +743,7 @@ def detail(d,symbol, minutes, active=True, historic=False, compact=False, live_d
             st.dataframe(d.tail(20),width="stretch")
         if historic:
             h,n=historical_check(d,minutes)
-            st.caption(f"Verificação ilustrativa (4/6 ou mais, com gatilho e uma vela de intervalo): {h}/{n} leituras coincidiram com a direção da vela seguinte (empates e lacunas de horário excluídos quando há datas). Não é validação fora da amostra." if n else "Histórico insuficiente para verificar leituras passadas.")
+            st.caption(f"Verificação ilustrativa (gatilhos confirmados e uma vela de intervalo): {h}/{n} leituras coincidiram com a direção da vela seguinte (empates e lacunas de horário excluídos quando há datas). Não é validação fora da amostra." if n else "Histórico insuficiente para verificar leituras passadas.")
             st.download_button("Baixar indicadores CSV",d.to_csv(index=False).encode("utf-8"),"analise_vera_ia.csv","text/csv")
 
 def fetch_public_snapshot(source, symbol, minutes):
@@ -876,7 +965,7 @@ if page=="Visão geral":
         history_count=len(st.session_state.get("monitor_history",{}))
         first,second,third=st.columns(3,gap="medium")
         first.metric("Ativos na última seleção",previous_assets if previous_signature else "—")
-        second.metric("Leituras nesta sessão",history_count)
+        second.metric("Leituras registradas",history_count)
         third.metric("Última fonte utilizada",previous_source)
         st.markdown('<div class="vera-home-section"><h2>Acessos rápidos</h2></div>',unsafe_allow_html=True)
         tiles=dashboard_tiles(is_admin,is_admin or SHARE_TWELVE or SHARE_KRAKEN)
@@ -907,30 +996,30 @@ elif page=="Monitor de mercado":
         market_default=monitor_pref("simple_market","Criptomoedas")
         if market_default not in markets: market_default=markets[0]
         if st.session_state.get("simple_market") not in markets: st.session_state.pop("simple_market",None)
-        category=st.selectbox("Mercado",markets,index=None if "simple_market" in st.session_state else markets.index(market_default),key="simple_market")
+        category=st.selectbox("Mercado",markets,index=None if "simple_market" in st.session_state else markets.index(market_default),key="simple_market",on_change=remember_monitor_settings)
         period_options=list(INTERVALS)
         period_default=monitor_pref("monitor_period","5 minutos")
         if period_default not in period_options: period_default=period_options[1]
         if st.session_state.get("monitor_period") not in period_options: st.session_state.pop("monitor_period",None)
-        period=st.selectbox("Tempo da vela",period_options,index=None if "monitor_period" in st.session_state else period_options.index(period_default),key="monitor_period")
+        period=st.selectbox("Tempo da vela",period_options,index=None if "monitor_period" in st.session_state else period_options.index(period_default),key="monitor_period",on_change=remember_monitor_settings)
     minutes=INTERVALS[period]
     assets_slot=st.sidebar.expander("📌 Ativos e gráfico",expanded=True)
     with st.sidebar.expander("⚙️ Configurações e áudio",expanded=False):
-        auto=st.toggle("Atualizar automaticamente",value=bool(monitor_pref("monitor_auto_v41",True)),key="monitor_auto_v41",help="Consulta enquanto a página estiver aberta.")
+        auto=st.toggle("Atualizar automaticamente",value=bool(monitor_pref("monitor_auto_v41",True)),key="monitor_auto_v41",on_change=remember_monitor_settings,help="Consulta enquanto a página estiver aberta.")
         compact=False
         choices=compatible_sources(category)
         source_key="monitor_source_"+category
         if st.session_state.get(source_key) not in choices:
             previous=monitor_pref(source_key,st.session_state.get("monitor_source") if category=="Criptomoedas" else None)
             st.session_state[source_key]=previous if previous in choices else choices[0]
-        source=st.selectbox("Fonte de cotações",choices,index=None,key=source_key,disabled=len(choices)==1)
-        audio=st.checkbox("🔊 Alertas sonoros automáticos (CALL e PUT)",value=bool(monitor_pref("monitor_sound",True)),key="monitor_sound")
+        source=st.selectbox("Fonte de cotações",choices,index=None,key=source_key,on_change=remember_monitor_settings,disabled=len(choices)==1)
+        audio=st.checkbox("🔊 Alertas sonoros automáticos (CALL e PUT)",value=bool(monitor_pref("monitor_sound",True)),key="monitor_sound",on_change=remember_monitor_settings)
         st.caption("O navegador pode exigir um clique na página para reproduzir o som.")
-        portable=st.toggle("🤖 Robô flutuante",value=bool(monitor_pref("vera_portable_enabled",False)),key="vera_portable_enabled",help="Autoriza a extensão local da V.E.R.A IA a ler somente os sinais confirmados desta página. Mantenha o monitor aberto.")
+        portable=st.toggle("🤖 Robô flutuante",value=bool(monitor_pref("vera_portable_enabled",False)),key="vera_portable_enabled",on_change=remember_monitor_settings,help="Autoriza a extensão local da V.E.R.A IA a ler somente os sinais confirmados desta página. Mantenha o monitor aberto.")
         extra=""
         if source in ("Twelve Data","biquote"):
             extra_key="extra_symbol_"+source+"_"+category
-            extra=st.text_input("Adicionar símbolo não listado (opcional)",value=str(monitor_pref(extra_key,"")),placeholder="Ex.: GBP/CHF" if source=="biquote" else "Ex.: GBP/CHF ou IBM",key=extra_key).strip().upper()
+            extra=st.text_input("Adicionar símbolo não listado (opcional)",value=str(monitor_pref(extra_key,"")),placeholder="Ex.: GBP/CHF" if source=="biquote" else "Ex.: GBP/CHF ou IBM",key=extra_key,on_change=remember_monitor_settings).strip().upper()
         if source=="Twelve Data":
             st.caption("Limite de consultas compartilhado: até 6/min e 720/24 h. A cobertura e o atraso dependem do plano.")
         elif source=="biquote":
@@ -940,11 +1029,12 @@ elif page=="Monitor de mercado":
         st.markdown("**Usar ao lado da corretora**")
         st.caption("Abra cada página em uma janela própria. No Windows, use Win + ← e Win + → para dividir a tela. Recolha o menu lateral se precisar. O app não acessa contas nem executa ordens.")
         if source=="Twelve Data" and category=="Forex":
-            show_catalog=st.checkbox("Ver lista completa de paridades",value=bool(monitor_pref("catalog_show",False)),key="catalog_show")
+            show_catalog=st.checkbox("Ver lista completa de paridades",value=bool(monitor_pref("catalog_show",False)),key="catalog_show",on_change=remember_monitor_settings)
         else:
             show_catalog=False
         catalog_slot=st.container()
     if source=="Twelve Data" and not DATA_KEY:
+        remember_monitor_settings()
         st.info("A fonte de cotações precisa da configuração TWELVE_DATA_API_KEY nos Secrets do Streamlit. Escolha criptomoedas na Kraken se disponível.")
         st.stop()
     opts=list(CATALOG[category])
@@ -978,14 +1068,15 @@ elif page=="Monitor de mercado":
         if selection_key in st.session_state:
             valid=[symbol for symbol in st.session_state[selection_key] if symbol in opts][:MAX_WATCHLIST]
             if valid!=st.session_state[selection_key]: st.session_state[selection_key]=valid
-        symbols=st.multiselect("Ativos a acompanhar",opts,default=defaults if selection_key not in st.session_state else None,max_selections=MAX_WATCHLIST,key=selection_key,placeholder="Digite o nome ou símbolo")
+        symbols=st.multiselect("Ativos a acompanhar",opts,default=defaults if selection_key not in st.session_state else None,max_selections=MAX_WATCHLIST,key=selection_key,on_change=remember_monitor_settings,placeholder="Digite o nome ou símbolo")
         st.caption(f"{len(symbols)} de até {min(MAX_WATCHLIST,len(opts))} ativos selecionados.")
         if chart_selection_key not in st.session_state and monitor_pref(chart_selection_key,None) in symbols:
             st.session_state[chart_selection_key]=monitor_pref(chart_selection_key,None)
         apply_chart_selection(st.session_state,chart_selection_key,chart_pending_key,symbols)
         if symbols:
-            st.selectbox("Ativo exibido no gráfico",symbols,index=None,key=chart_selection_key,disabled=len(symbols)==1)
-        overlays=st.toggle("Indicadores no gráfico",value=bool(monitor_pref("chart_overlays",False)),key="chart_overlays",help="Exibe médias e bandas calculadas com velas fechadas.")
+            st.selectbox("Ativo exibido no gráfico",symbols,index=None,key=chart_selection_key,on_change=remember_monitor_settings,disabled=len(symbols)==1)
+        overlays=st.toggle("Indicadores no gráfico",value=bool(monitor_pref("chart_overlays",False)),key="chart_overlays",on_change=remember_monitor_settings,help="Exibe médias e bandas calculadas com velas fechadas.")
+    remember_monitor_settings()
     if not symbols:
         st.info("Escolha pelo menos um ativo no menu lateral para analisar.")
         st.stop()
@@ -1016,6 +1107,7 @@ elif page=="Monitor de mercado":
         if "monitor_history" not in st.session_state:
             st.session_state.monitor_history={}
         history=st.session_state.monitor_history
+        changed=st.session_state.setdefault("vera_dirty_history",set())
         new_readings=[]
         opening_bars={}
         opening_signals={}
@@ -1108,17 +1200,18 @@ elif page=="Monitor de mercado":
                 technical_label,score,technical_votes=assessment(d)
                 last_start=d.datetime.iloc[-1]
                 reading_now=pd.Timestamp.now(tz="UTC")
-                direction,expiry=alert_direction(score if technical_label!="AGUARDAR" else 0,last_start,minutes,reading_now,queued=bool(queued))
+                direction,expiry=alert_direction(score,last_start,minutes,reading_now,queued=bool(queued),qualified=technical_label!="AGUARDAR")
                 active=expiry is not None
                 target=last_start+pd.Timedelta(minutes=minutes)
                 stamp=target.tz_convert(BRASIL)
-                created=monitor_observe(history,source,symbol,minutes,closed,score if direction!="AGUARDAR" else 0,reading_now)
+                created=monitor_observe(history,source,symbol,minutes,closed,score if direction!="AGUARDAR" else 0,reading_now,changed=changed,qualified=direction!="AGUARDAR")
                 record=history.get((source,symbol,minutes,target))
                 if created and record is not None:
                     record["Gatilho"]=trigger_description(technical_votes,direction)
                     record["Confluências possíveis"]=TOTAL_CONFLUENCES
+                    record["Força"]="Forte" if strong_confluence(technical_votes,direction) else "Normal"
                 # If the provider revises the candle, do not present a contradictory alert as the original reading.
-                if record and direction!="AGUARDAR" and (direction!=record["Leitura"] or abs(record.get("Confluência",0))<MIN_CONFLUENCE):
+                if record and direction!="AGUARDAR" and (direction!=record["Leitura"] or not valid_record(record)):
                     direction="AGUARDAR"
                 timing=target_timing(target,expiry,record["Registro UTC"],reading_now) if direction!="AGUARDAR" and record else None
                 if direction!="AGUARDAR" and not timing: direction="AGUARDAR"
@@ -1136,10 +1229,12 @@ elif page=="Monitor de mercado":
                         actual_opening=candidate.datetime.iloc[-1] if candidate is not None else None
                         if actual_opening==target and target<=reading_now<expiry:
                             if record.get("Leitura observada UTC") is None:
+                                changed.add((source,symbol,minutes,target))
                                 record["Leitura observada UTC"]=reading_now
                                 record["_observed_bar"]=candidate.iloc[-1][["datetime","open","high","low","close"]].to_dict()
                             if record.get("Aviso de abertura UTC") is None and timely_signal(target,reading_now,actual_opening):
                                 opening_bars[symbol]=candidate
+                                changed.add((source,symbol,minutes,target))
                                 record["Aviso de abertura UTC"]=reading_now
                                 record["_opening_bar"]=candidate.iloc[-1][["datetime","open","high","low","close"]].to_dict()
                                 new_readings.append((symbol,direction))
@@ -1168,6 +1263,7 @@ elif page=="Monitor de mercado":
         for asset in list(opening_signals):
             if asset in opening_bars and not any(a==asset for a,_ in new_readings):
                 target=details[asset][0].datetime.iloc[-1]+pd.Timedelta(minutes=minutes)
+                changed.add((source,asset,minutes,target))
                 history[(source,asset,minutes,target)].pop("Aviso de abertura UTC",None)
                 history[(source,asset,minutes,target)].pop("_opening_bar",None)
                 opening_signals.pop(asset,None)
@@ -1218,7 +1314,7 @@ elif page=="Monitor de mercado":
                         if direction in ("CALL","PUT") and expiry is not None:
                             signal=history.get((source,selected,minutes,expiry-pd.Timedelta(minutes=minutes)),{})
                             if signal.get("Gatilho"):
-                                st.caption(signal["Gatilho"]+f" · {abs(signal['Confluência'])}/{signal['Confluências possíveis']}")
+                                st.caption(("CONFLUÊNCIA FORTE · " if signal.get("Força")=="Forte" else "")+signal["Gatilho"]+f" · {abs(signal['Confluência'])}/{signal['Confluências possíveis']}")
                     elif not active:
                         st.caption(str(row["Dados"]))
                     if expiry is not None and active:
@@ -1359,12 +1455,15 @@ tick();setInterval(tick,250);
             a.metric("Acertos observados",f"{h}/{n}")
             b.metric("Taxa observada",f"{100*h/n:.1f}%" if n else "—")
             c.metric("Pendentes",sum(r["Avaliação"]=="Pendente" for r in records))
-            st.caption("Compara a direção da vela seguinte exata (abertura × fechamento) com a leitura registrada antes do encerramento dessa vela; exclui empates e dados faltantes. Não simula preço de entrada, retorno ou acurácia futura. Atualize os mesmos ativos/períodos para obter resultados. Mantém até 1.500 registros na sessão; exporte antes de sair.")
+            st.caption("Compara a direção da vela seguinte exata (abertura × fechamento) com a leitura registrada antes do encerramento dessa vela; exclui empates e dados faltantes. Não simula preço de entrada, retorno ou acurácia futura. Atualize os mesmos ativos/períodos para obter resultados. O histórico é salvo por conta. Setas e resultados aparecem quando a vela correspondente estiver disponível no gráfico; registros mais antigos continuam aqui.")
             if records:
-                history_frame=pd.DataFrame(records[::-1])
+                history_frame=pd.DataFrame(sorted(records,key=lambda r:r["Registro UTC"],reverse=True))
                 st.dataframe(history_frame,hide_index=True,width="stretch")
                 st.download_button("Exportar histórico de leituras",history_frame.to_csv(index=False).encode("utf-8"),"leituras_monitor.csv","text/csv",key="monitor_export")
             else: st.info("Nenhuma leitura direcional registrada ainda. Aguarde novas velas e mantenha a página aberta.")
+        flush_account_state()
+        if st.session_state.get("vera_storage_error"):
+            st.caption("Histórico não sincronizado no momento. Mantenha o app aberto e tente sincronizar na sua conta.")
     monitor()
     remember_monitor_settings()
 
@@ -1519,6 +1618,8 @@ else:
     hero("Metodologia","Entenda os indicadores e os limites de cada leitura.")
     st.markdown("""**Rompimento:** fechamento acima da máxima ou abaixo da mínima das 20 velas fechadas anteriores.
 
+**Toque e rejeição:** a vela toca a zona de suporte/resistência (20% da amplitude mediana das 20 velas anteriores), fecha de volta dentro da faixa na direção contrária ao toque e tem pavio de rejeição de pelo menos 40% da própria amplitude. Toque simultâneo nas duas regiões é descartado.
+
 **Cruzamento das EMAs 9 e 21:** inversão atual da relação entre as duas médias; apenas estarem alinhadas não é um cruzamento.
 
 **Preço e corpo da vela:** fechamento acima/abaixo de ambas as EMAs e corpo direcional de pelo menos 50% da amplitude da vela são duas confirmações adicionais.
@@ -1529,7 +1630,7 @@ else:
 
 **Bandas de Bollinger:** mostram dispersão do preço em torno da média.
 
-A leitura exige pelo menos quatro dos seis critérios na mesma direção e um gatilho de rompimento ou cruzamento. Gatilhos conflitantes bloqueiam a leitura. As confirmações são relacionadas entre si, não evidências independentes. As bandas são apenas contexto visual e não entram na pontuação. Não é ChatGPT, não é um modelo treinado, não calcula confiança probabilística e não prevê com certeza a próxima vela. Dados antigos ou indisponíveis não geram leituras atuais. O app não executa operações reais nem acessa contas de corretoras. O simulador trabalha com pontos fictícios, cenários sintéticos ou CSVs históricos próprios.""")
+Rompimento ou rejeição confirmados são gatilhos suficientes, sem exigir cruzamento. Cruzamento isolado exige quatro dos sete critérios alinhados. Rompimento e cruzamento simultâneos, na mesma direção, recebem o rótulo CONFLUÊNCIA FORTE, que indica combinação de gatilhos e não probabilidade. Gatilhos conflitantes bloqueiam a leitura. As confirmações são relacionadas entre si, não evidências independentes. As bandas são apenas contexto visual e não entram na pontuação. Não é ChatGPT, não é um modelo treinado, não calcula confiança probabilística e não prevê com certeza a próxima vela. Dados antigos ou indisponíveis não geram leituras atuais. O app não executa operações reais nem acessa contas de corretoras. O simulador trabalha com pontos fictícios, cenários sintéticos ou CSVs históricos próprios.""")
     st.warning("Opções binárias envolvem risco elevado de perda. Use este terminal apenas para estudo e testes em demonstração.")
     st.caption("Fonte de dados: Kraken, biquote ou Twelve Data, conforme seleção e direitos de acesso.")
 st.divider()
