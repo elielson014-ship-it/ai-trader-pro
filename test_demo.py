@@ -27,12 +27,20 @@ class DemoTest(unittest.TestCase):
         advance(r)
         self.assertEqual(len(r['observations']),4)
         self.assertEqual(len(r['trades']),3)
-    def test_replay_reading_respects_one_candle_pause(self):
+    def test_replay_persistent_setup_does_not_repeat(self):
         r=self.replay
         with patch("demo.assessment",return_value=("VIÉS DE ALTA",4,{})):
             for _ in range(5): advance(r)
         self.assertEqual([ob["Leitura"] for ob in r["observations"]],
-            ["CALL","AGUARDAR","CALL","AGUARDAR","CALL"])
+            ["CALL","AGUARDAR","AGUARDAR","AGUARDAR","AGUARDAR"])
+    def test_replay_rearms_only_after_raw_neutral(self):
+        r=self.replay
+        states=[("VIÉS DE ALTA",4,{}),("VIÉS DE ALTA",4,{}),("VIÉS DE BAIXA",-4,{}),
+                ("AGUARDAR",2,{}),("VIÉS DE BAIXA",-4,{}),("VIÉS DE BAIXA",-4,{})]
+        with patch("demo.assessment",side_effect=states):
+            for _ in states: advance(r)
+        self.assertEqual([ob["Leitura"] for ob in r["observations"]],
+            ["CALL","AGUARDAR","AGUARDAR","AGUARDAR","PUT","AGUARDAR"])
     def test_invalid_choice_and_last_candle(self):
         r=self.replay
         for invalid in [0,-1,True,999999,1.25]:
@@ -61,7 +69,7 @@ class DemoTest(unittest.TestCase):
         monitor_observe(hist,'Kraken','BTC/USD',5,subsequent,0,later)
         self.assertEqual(rate(list(hist.values())),(1,1))
         self.assertFalse(monitor_observe({},'Kraken','BTC/USD',5,first,4,later))
-    def test_monitor_unanimity_cooldown_and_exact_results(self):
+    def test_monitor_rearm_and_exact_results(self):
         hist={}
         start=pd.Timestamp('2026-12-17T20:05:00Z')
         step=pd.Timedelta(minutes=5)
@@ -73,16 +81,34 @@ class DemoTest(unittest.TestCase):
         self.assertTrue(monitor_observe(hist,'Kraken','BTC/USD',5,previous,4,start))
         self.assertFalse(monitor_observe(hist,'Kraken','BTC/USD',5,candle(start,101,102),-4,start+step))
         self.assertEqual(hist[('Kraken','BTC/USD',5,start)]['Avaliação'],'Acerto')
+        # Another asset has its own lock.
         self.assertTrue(monitor_observe(hist,'Kraken','ETH/USD',5,candle(start,101,102),-4,start+step))
-        self.assertTrue(monitor_observe(hist,'Kraken','BTC/USD',5,candle(start+step,102,103),-4,start+2*step))
-        # A forming bar must not settle a signal early.
-        monitor_observe(hist,'Kraken','BTC/USD',5,candle(start+2*step,103,104),0,start+2*step)
-        self.assertEqual(hist[('Kraken','BTC/USD',5,start+2*step)]['Avaliação'],'Pendente')
-        self.assertFalse(monitor_observe(hist,'Kraken','BTC/USD',5,candle(start+2*step,103,104),4,start+3*step))
-        self.assertEqual(hist[('Kraken','BTC/USD',5,start+2*step)]['Avaliação'],'Erro')
-        self.assertTrue(monitor_observe(hist,'Kraken','BTC/USD',5,candle(start+3*step,104,103),4,start+4*step))
-        monitor_observe(hist,'Kraken','BTC/USD',5,candle(start+4*step,103,103),0,start+5*step)
-        self.assertEqual(hist[('Kraken','BTC/USD',5,start+4*step)]['Avaliação'],'Empate')
+        # A direction change and several elapsed candles are not a reset.
+        self.assertFalse(monitor_observe(hist,'Kraken','BTC/USD',5,candle(start+step,102,103),-4,start+2*step))
+        self.assertFalse(monitor_observe(hist,'Kraken','BTC/USD',5,candle(start+2*step,103,104),0,start+3*step,
+            neutral_closed=start+2*step))
+        self.assertEqual(hist[('Kraken','BTC/USD',5,start)]['Rearme UTC'],start+2*step)
+        self.assertTrue(monitor_observe(hist,'Kraken','BTC/USD',5,candle(start+3*step,104,103),-4,start+4*step))
+        # A forming candle may not settle an outcome or unlock the next reading.
+        monitor_observe(hist,'Kraken','BTC/USD',5,candle(start+4*step,103,104),0,start+4*step,
+            neutral_closed=start+4*step)
+        self.assertEqual(hist[('Kraken','BTC/USD',5,start+4*step)]['Avaliação'],'Pendente')
+        self.assertNotIn('Rearme UTC',hist[('Kraken','BTC/USD',5,start+4*step)])
+        self.assertFalse(monitor_observe(hist,'Kraken','BTC/USD',5,candle(start+4*step,103,104),4,start+5*step))
+        self.assertEqual(hist[('Kraken','BTC/USD',5,start+4*step)]['Avaliação'],'Erro')
+        monitor_observe(hist,'Kraken','BTC/USD',5,candle(start+5*step,104,103),0,start+6*step,
+            neutral_closed=start+5*step)
+        self.assertTrue(monitor_observe(hist,'Kraken','BTC/USD',5,candle(start+6*step,103,104),4,start+7*step))
+        monitor_observe(hist,'Kraken','BTC/USD',5,candle(start+7*step,104,104),0,start+8*step)
+        self.assertEqual(hist[('Kraken','BTC/USD',5,start+7*step)]['Avaliação'],'Empate')
+    def test_missing_or_unconfirmed_neutral_cannot_rearm(self):
+        hist={}; start=pd.Timestamp("2026-12-17T20:05:00Z"); step=pd.Timedelta(minutes=5)
+        def candle(t): return pd.DataFrame({"datetime":[t],"open":[1.0],"close":[1.1]})
+        self.assertTrue(monitor_observe(hist,"Kraken","BTC/USD",5,candle(start-step),4,start))
+        self.assertFalse(monitor_observe(hist,"Kraken","BTC/USD",5,candle(start+step),0,start+2*step,
+            neutral_closed=start)) # missing bar from provider
+        self.assertFalse(monitor_observe(hist,"Kraken","BTC/USD",5,candle(start+2*step),4,start+3*step))
+        self.assertNotIn("Rearme UTC",hist[("Kraken","BTC/USD",5,start)])
     def test_monitor_missing_candle(self):
         hist={}
         now=pd.Timestamp('2026-12-17T20:05:03Z')
