@@ -16,7 +16,7 @@ from quota import MAX_WATCHLIST, RequestBudget, LocalQuotaWait
 from streaming import LiveFeed, TWELVE_TRIAL
 from market import ProviderRateLimit, CATALOG, KRAKEN, INTERVALS, fetch_market, fetch_forex_catalog, closed_candles, freshness, indicators, assessment, historical_check, market_snapshot, forming_candle, fetch_twelve_quote
 
-st.set_page_config(page_title="V.E.R.A IA", page_icon="📈", layout="wide", initial_sidebar_state="auto")
+st.set_page_config(page_title="V.E.R.A IA", page_icon="🔮", layout="wide", initial_sidebar_state="auto")
 st.markdown("""
 <style>
 .block-container{max-width:1400px;padding-top:1.5rem;padding-bottom:2.5rem}
@@ -39,6 +39,34 @@ st.markdown("""
 [data-testid="stProgressBar"]{border-radius:12px}
 [data-testid="stTabs"] button{font-weight:600}
 @media(max-width:640px){.block-container{padding:1rem}.hero{padding:20px}.hero h1{font-size:1.75rem}}
+
+/* V.E.R.A IA | premium violet/crimson design system */
+:root{--vera-bg:#0c0914;--vera-panel:#171024;--vera-purple:#a855f7;--vera-red:#f43f5e;--vera-border:#3a244f}
+html,body,[data-testid="stAppViewContainer"],[data-testid="stMain"]{background:#0c0914;color:#f5edff}
+[data-testid="stHeader"]{background:#0c0914e8}
+[data-testid="stSidebar"]{background:#130d20;border-right:1px solid #38214e}
+.block-container{max-width:1560px;padding-top:1.1rem;padding-bottom:2rem}
+[data-testid="stMetric"]{background:linear-gradient(135deg,#20132f,#170e23);border:1px solid #45285c;border-radius:12px}
+[data-testid="stMetricLabel"],.eyebrow{color:#c4add9}
+[data-testid="stMetricValue"]{color:#fff;font-weight:750}
+[data-testid="stVerticalBlockBorderWrapper"]{border-radius:13px}
+.stButton button,.stDownloadButton button,.stFormSubmitButton button{border:1px solid #61367b;border-radius:10px;font-weight:700;background:#241334;color:#f9f0ff;transition:background .15s,border-color .15s}
+.stButton button:hover,.stDownloadButton button:hover{background:#39204e;border-color:#b06af7;color:#fff}
+.stButton button[kind="primary"],.stFormSubmitButton button[kind="primary"]{background:linear-gradient(115deg,#8b35d8,#d42f65);border-color:#c45cf0;color:#fff}
+.stButton button[kind="primary"]:hover{background:linear-gradient(115deg,#a044e9,#ed4273)}
+.brand{gap:11px;margin-bottom:10px}
+.brand-icon{background:linear-gradient(140deg,#7c3aed,#e11d48);color:#fff;border:1px solid #dc76fa;box-shadow:0 5px 20px #a42de43b;border-radius:13px;width:45px;height:45px;font-size:27px;letter-spacing:0}
+.brand-name{color:#fff;font-weight:850;letter-spacing:.02em}
+.brand-name span{color:#ec4899}
+.hero{background:radial-gradient(ellipse at 92% 0%,#5a1955 0%,transparent 62%),linear-gradient(120deg,#251337,#140e22);border:1px solid #6a3379;border-radius:15px;padding:16px 22px}
+.hero h1{color:#fff;font-weight:800}
+.hero p{color:#d5c2e2}
+.demo-strip{background:#271229;border-color:#74335c;color:#f9a8d4}
+[data-testid="stTabs"] button{color:#e8d5f6;font-weight:700}
+[data-testid="stTabs"] button[aria-selected="true"]{color:#f9a8d4;border-bottom-color:#ec4899}
+[data-testid="stDataFrame"],[data-testid="stTable"]{border-radius:10px;overflow:hidden}
+[data-testid="stAlert"]{border-radius:10px}
+@media(max-width:760px){.block-container{padding:1rem .7rem}.hero{padding:14px}.brand-name{font-size:1.05rem}}
 </style>
 """,unsafe_allow_html=True)
 
@@ -55,7 +83,7 @@ SHARE_KRAKEN = str(secret("KRAKEN_EXTERNAL_LICENSE") or "").lower() == "true"
 BRASIL = ZoneInfo("America/Sao_Paulo")
 
 def brand():
-    st.markdown('<div class="brand"><div class="brand-icon">V</div><div class="brand-name">V.E.R.A <span>IA</span></div></div>',unsafe_allow_html=True)
+    st.markdown('<div class="brand"><div class="brand-icon">◆</div><div class="brand-name">V.E.R.A <span>IA</span></div></div>',unsafe_allow_html=True)
 
 def hero(title, description):
     st.markdown(f'<div class="hero"><h1>{title}</h1><p>{description}</p></div>',unsafe_allow_html=True)
@@ -335,14 +363,14 @@ def broker_chart(d, symbol, minutes, forming=None, source=None):
     levels=automatic_levels(d)
     markers=historical_signal_markers(d,minutes)
     html="""<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"><style>
-*{box-sizing:border-box}html,body{margin:0;height:100%;background:#090f1b;color:#d6e4f3;font-family:Arial,sans-serif;overflow:hidden}
-#terminal{display:flex;height:100%;width:100%}#tools{width:43px;flex-shrink:0;background:#0b1524;border-right:1px solid #1b2c40;display:flex;flex-direction:column;align-items:center;padding-top:15px;gap:17px}
-#tools button{background:none;border:0;color:#93a7bc;font-size:19px;cursor:pointer}#tools button:hover{color:#27d9ad}
-#middle{flex:1;min-width:0;display:flex;flex-direction:column}#top{height:45px;display:flex;align-items:center;gap:16px;padding:0 14px;background:#0c1726;border-bottom:1px solid #1b2c40;font-size:13px}
+*{box-sizing:border-box}html,body{margin:0;height:100%;background:#0c0914;color:#f5edff;font-family:Arial,sans-serif;overflow:hidden}
+#terminal{display:flex;height:100%;width:100%}#tools{width:43px;flex-shrink:0;background:#170e23;border-right:1px solid #46245b;display:flex;flex-direction:column;align-items:center;padding-top:15px;gap:17px}
+#tools button{background:none;border:0;color:#c7a6d8;font-size:19px;cursor:pointer}#tools button:hover{color:#d76cff}
+#middle{flex:1;min-width:0;display:flex;flex-direction:column}#top{height:45px;display:flex;align-items:center;gap:16px;padding:0 14px;background:#1c102a;border-bottom:1px solid #46245b;font-size:13px}
 #top strong{color:#e7f5ff}#top span{color:#8da5bd}#chartwrap{flex:1;position:relative;min-height:0}#chart{position:absolute;inset:0}
 #clock{position:absolute;right:75px;top:12px;color:#e1e9f5;background:#101b2cc9;padding:7px 9px;border-radius:5px;font-size:12px;pointer-events:none}
-#side{width:195px;background:#0e1929;border-left:1px solid #253449;padding:14px 10px;display:flex;flex-direction:column;gap:12px}
-#side h3{font-size:14px;margin:0 0 7px}#side .muted{font-size:11px;color:#91a7bf}#side .value{font-size:20px;font-weight:bold}#side .box{background:#142237;border-radius:7px;padding:11px}
+#side{width:195px;background:#190f26;border-left:1px solid #46245b;padding:14px 10px;display:flex;flex-direction:column;gap:12px}
+#side h3{font-size:14px;margin:0 0 7px}#side .muted{font-size:11px;color:#91a7bf}#side .value{font-size:20px;font-weight:bold}#side .box{background:#29173b;border-radius:7px;padding:11px}
 #side .source{color:#f0c77a;font-size:11px;line-height:1.5}
 @media(max-width:700px){#side{width:125px;padding:9px 6px}#side .value{font-size:15px}#tools{width:32px}#top{gap:8px;padding:0 7px;font-size:11px}}
 </style></head><body><div id="terminal"><div id="tools"><button title="Aproximar" id="zoomIn">＋</button><button title="Afastar" id="zoomOut">－</button><button title="Voltar ao preço atual" id="reset">⌖</button><button title="Cruzamento do cursor">┼</button></div>
@@ -364,17 +392,17 @@ function clockTick(){
 if(window.LightweightCharts){
  const root=document.getElementById('chart');
  const chart=LightweightCharts.createChart(root,{width:root.clientWidth,height:root.clientHeight,
- layout:{background:{type:'solid',color:'#090f1b'},textColor:'#a8b8cb'},
- grid:{vertLines:{color:'#142236'},horzLines:{color:'#142236'}},
+ layout:{background:{type:'solid',color:'#0c0914'},textColor:'#a8b8cb'},
+ grid:{vertLines:{color:'#291b39'},horzLines:{color:'#142236'}},
  rightPriceScale:{borderColor:'#253449',scaleMargins:{top:0.12,bottom:0.12}},
  timeScale:{borderColor:'#253449',timeVisible:true,secondsVisible:false,rightOffset:5},
  crosshair:{mode:LightweightCharts.CrosshairMode.Normal},
  handleScroll:{mouseWheel:true,pressedMouseMove:true},handleScale:{mouseWheel:true,pinch:true}});
- const candles=chart.addCandlestickSeries({upColor:'#00e69b',downColor:'#ff303c',borderUpColor:'#00e69b',borderDownColor:'#ff303c',wickUpColor:'#00e69b',wickDownColor:'#ff303c',priceLineVisible:true});
+ const candles=chart.addCandlestickSeries({upColor:'#b16cff',downColor:'#f43f5e',borderUpColor:'#b16cff',borderDownColor:'#f43f5e',wickUpColor:'#b16cff',wickDownColor:'#f43f5e',priceLineVisible:true});
  candles.setData(data);
  const lineStyles=LightweightCharts.LineStyle;
- for(const value of levels.support){candles.createPriceLine({price:value,color:'#2dd4bf',lineWidth:1,lineStyle:lineStyles.Dashed,axisLabelVisible:true,title:'SUPORTE'});}
- for(const value of levels.resistance){candles.createPriceLine({price:value,color:'#fb923c',lineWidth:1,lineStyle:lineStyles.Dashed,axisLabelVisible:true,title:'RESISTÊNCIA'});}
+ for(const value of levels.support){candles.createPriceLine({price:value,color:'#a78bfa',lineWidth:1,lineStyle:lineStyles.Dashed,axisLabelVisible:true,title:'SUPORTE'});}
+ for(const value of levels.resistance){candles.createPriceLine({price:value,color:'#fb7185',lineWidth:1,lineStyle:lineStyles.Dashed,axisLabelVisible:true,title:'RESISTÊNCIA'});}
  // Historical CALL/PUT markers identify the candle following a closed-candle signal.
  // They are not executable entry timestamps and never mark an unobserved future candle.
  candles.setMarkers(__MARKERS__);
