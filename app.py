@@ -326,36 +326,33 @@ def automatic_levels(d):
             "lta":trend(piv_lo,lo,True),"ltb":trend(piv_hi,hi,False)}
 
 
-def historical_signal_markers(d, minutes):
-    """Mark the NEXT observed candle after a completed 4-vote reading.
-    Historical annotations, not verified entry times or trading instructions.
-    """
-    if d is None or len(d)<35 or "datetime" not in d.columns:return []
-    required=("EMA 9","EMA 21","MACD","Sinal MACD","RSI 14")
-    if any(k not in d.columns for k in required):return []
-    x=d.reset_index(drop=True)
+ENTRY_WINDOW_SECONDS=10
+
+def timely_signal(target, now, observed_opening, seconds=ENTRY_WINDOW_SECONDS):
+    """Accept a real target bar only within the opening window."""
+    return (observed_opening is not None and observed_opening==target
+            and 0 <= (now-target).total_seconds() <= seconds)
+
+def registered_signal_markers(history, source, symbol, minutes, bar_times):
+    """Only draw alerts actually issued in this session, on received candles."""
     marks=[]
-    for i in range(max(34,len(x)-65),len(x)-1):
-        a=x.iloc[i];prev=x.iloc[i-1];nxt=x.iloc[i+1]
-        if pd.Timestamp(nxt.datetime)-pd.Timestamp(a.datetime)!=pd.Timedelta(minutes=minutes):continue
-        score=(1 if a["EMA 9"]>a["EMA 21"] else -1 if a["EMA 9"]<a["EMA 21"] else 0)
-        score+=(1 if a.MACD>a["Sinal MACD"] else -1 if a.MACD<a["Sinal MACD"] else 0)
-        score+=(1 if a["RSI 14"]>50 else -1 if a["RSI 14"]<50 else 0)
-        score+=(1 if a.close>prev.close else -1 if a.close<prev.close else 0)
-        if abs(score)<3:continue
-        # Avoid covering every consecutive candle with the same direction.
-        direction="CALL" if score>0 else "PUT"
-        if marks and marks[-1]["direction"]==direction and i-marks[-1]["index"]<4:continue
-        marks.append({"time":int(pd.Timestamp(nxt.datetime).timestamp()),
-                      "position":"belowBar" if score>0 else "aboveBar",
-                      "color":"#00e69b" if score>0 else "#ff5964",
-                      "shape":"arrowUp" if score>0 else "arrowDown",
-                      "text":"CALL" if score>0 else "PUT",
-                      "direction":direction,"index":i})
-    return [{k:v for k,v in m.items() if k not in ("direction","index")} for m in marks]
+    for key, record in history.items():
+        if key[:3]!=(source,symbol,minutes) or len(key)!=4: continue
+        target=key[3]
+        entry=record.get("Aviso de abertura UTC")
+        direction=record.get("Leitura")
+        if direction not in ("CALL","PUT") or entry is None: continue
+        if not timely_signal(target,entry,target): continue
+        stamp=int(pd.Timestamp(target).timestamp())
+        if stamp not in bar_times: continue
+        marks.append({"time":stamp,"position":"belowBar" if direction=="CALL" else "aboveBar",
+                      "color":"#00e69b" if direction=="CALL" else "#ff5964",
+                      "shape":"arrowUp" if direction=="CALL" else "arrowDown",
+                      "text":direction})
+    return sorted(marks,key=lambda m:m["time"])
 
 
-def broker_chart(d, symbol, minutes, forming=None, source=None):
+def broker_chart(d, symbol, minutes, forming=None, source=None, signal_history=None):
     import json
     import streamlit.components.v1 as components
     bars=pd.concat([d.tail(90),forming] if forming is not None and not forming.empty else [d.tail(90)],ignore_index=True)
@@ -363,7 +360,7 @@ def broker_chart(d, symbol, minutes, forming=None, source=None):
     bars=bars.dropna(subset=["datetime","open","high","low","close"]).sort_values("datetime").drop_duplicates("datetime",keep="last")
     data=[{"time":int(pd.Timestamp(r.datetime).timestamp()),"open":float(r.open),"high":float(r.high),"low":float(r.low),"close":float(r.close)} for r in bars.itertuples()]
     if not data: return False
-    markers=historical_signal_markers(d,minutes)
+    markers=registered_signal_markers(signal_history or {},source,symbol,minutes,{bar['time'] for bar in data})
     html="""<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"><style>
 *{box-sizing:border-box}html,body{margin:0;height:100%;background:#0c0914;color:#f5edff;font-family:Arial,sans-serif;overflow:hidden}
 #terminal{display:flex;height:100%;width:100%}#tools{width:43px;flex-shrink:0;background:#170e23;border-right:1px solid #46245b;display:flex;flex-direction:column;align-items:center;padding-top:15px;gap:17px}
@@ -403,8 +400,7 @@ if(window.LightweightCharts){
  const candles=chart.addCandlestickSeries({upColor:'#b16cff',downColor:'#f43f5e',borderUpColor:'#b16cff',borderDownColor:'#f43f5e',wickUpColor:'#b16cff',wickDownColor:'#f43f5e',priceLineVisible:true});
  candles.setData(data);
  const lineStyles=LightweightCharts.LineStyle;
- // Historical CALL/PUT markers identify the candle following a closed-candle signal.
- // They are not executable entry timestamps and never mark an unobserved future candle.
+ // Only timely alerts recorded by the monitor; never backfill inferred signals.
  candles.setMarkers(__MARKERS__);
  chart.timeScale().setVisibleLogicalRange({from:Math.max(0,data.length-48),to:data.length+4});
  document.getElementById('zoomIn').onclick=()=>chart.timeScale().applyOptions({barSpacing:Math.min(55,chart.timeScale().options().barSpacing*1.3)});
@@ -512,7 +508,7 @@ if(window.LightweightCharts){
     components.html(html,height=720,scrolling=False)
     return True
 
-def detail(d,symbol, minutes, active=True, historic=False, compact=False, live_direction=None,target_zone=None, simple=False, forming=None, closing_at=None, chart_key=None, overlays=True, forming_sampled=False, source=None):
+def detail(d,symbol, minutes, active=True, historic=False, compact=False, live_direction=None,target_zone=None, simple=False, forming=None, closing_at=None, chart_key=None, overlays=True, forming_sampled=False, source=None, signal_history=None):
     a=d.iloc[-1]
     label,score,votes=assessment(d)
     label=label if active or historic else "AGUARDAR • DADOS ANTIGOS"
@@ -535,7 +531,7 @@ def detail(d,symbol, minutes, active=True, historic=False, compact=False, live_d
             col1.metric("Último fechamento",f"{a.close:.6g}")
             col2.metric("RSI 14",f"{a['RSI 14']:.1f}")
         def draw_analysis_chart():
-            if not (simple and broker_chart(d,symbol,minutes,forming=forming,source=source)):
+            if not (simple and broker_chart(d,symbol,minutes,forming=forming,source=source,signal_history=signal_history)):
                 chart(d.tail(120),symbol,compact=compact,target_zone=target_zone,forming=forming,
                       minutes=minutes,terminal=simple,overlays=overlays,closing_at=closing_at,chart_key=chart_key,forming_sampled=forming_sampled)
         if simple:
@@ -543,7 +539,7 @@ def detail(d,symbol, minutes, active=True, historic=False, compact=False, live_d
         else:
             draw_analysis_chart()
         if simple:
-            st.caption("Arraste para navegar · role para ampliar · linha pontilhada: preço recebido ou fechamento anterior.")
+            st.caption("↑ CALL / ↓ PUT: avisos técnicos registrados nos primeiros 10 s de uma vela recebida. Sem setas retroativas. Arraste para navegar · role para ampliar.")
             st.caption("Transmissão não mede o atraso da corretora. Indicadores usam velas fechadas da consulta; não há garantia de entrada ou execução. Opções binárias têm alto risco.")
         if target_zone is not None: st.caption("Área colorida: intervalo da vela-alvo. A vela em formação, quando disponível, usa dados recebidos da fonte.")
         with st.expander("Indicadores e detalhes técnicos"):
@@ -568,7 +564,7 @@ def kraken_cached(symbol,minutes,bar_bucket=None):
     except ValueError as e: return None,str(e)
 
 @st.cache_data(ttl=25,max_entries=150,show_spinner=False)
-def biquote_cached(symbol,minutes):
+def biquote_cached(symbol,minutes,bar_bucket=None):
     requested_at=pd.Timestamp.now(tz="UTC")
     try:
         data=fetch_market(symbol,minutes,"biquote")
@@ -698,7 +694,7 @@ if page=="Monitor de mercado":
         st.info("Escolha pelo menos um ativo para analisar.")
         st.stop()
     streaming_allowed=auto and (source in ("Kraken","biquote") or any(s in TWELVE_TRIAL for s in symbols))
-    @st.fragment(run_every=(300 if source in ("Kraken","biquote") and streaming_allowed else 30 if source=="Kraken" else 2 if source=="Twelve Data" and streaming_allowed and len(symbols)==1 and symbols[0]=="EUR/USD" else 8 if streaming_allowed else 30))
+    @st.fragment(run_every=(2 if auto and (source in ("Kraken","biquote") or len(symbols)==1) else 8 if streaming_allowed else 30))
     def monitor():
         # Keep the prior bounded permission recheck interval even with faster chart repaint.
         auth_key=(str(user.id),source)
@@ -721,6 +717,8 @@ if page=="Monitor de mercado":
             st.session_state.monitor_history={}
         history=st.session_state.monitor_history
         new_readings=[]
+        opening_bars={}
+        opening_signals={}
         waiting=0
         if "monitor_last_raw" not in st.session_state:
             st.session_state.monitor_last_raw={}
@@ -735,7 +733,9 @@ if page=="Monitor de mercado":
         if auto and not new_selection:
             checked=snapshot["checked_at"]
             due=due or (cycle_now-checked).total_seconds()>=(60 if source in ("Kraken","biquote") else 60)
-            if source=="Kraken":
+            if source in ("Kraken","biquote"):
+                due=due or bucket!=checked.floor(f"{minutes}min")
+            elif len(symbols)==1 and (cycle_now-checked).total_seconds()>=55:
                 due=due or bucket!=checked.floor(f"{minutes}min")
         if due:
             fetched=[]
@@ -744,7 +744,7 @@ if page=="Monitor de mercado":
                     queued=None
                     cache_key=(source,symbol,minutes)
                     try:
-                        raw,err=(kraken_cached(symbol,minutes,bucket.isoformat()) if source=="Kraken" else biquote_cached(symbol,minutes) if source=="biquote" else (twelve_cached(symbol,minutes,DATA_KEY) if len(symbols)==1 else twelve_slow_cached(symbol,minutes,DATA_KEY)))
+                        raw,err=(kraken_cached(symbol,minutes,bucket.isoformat()) if source=="Kraken" else biquote_cached(symbol,minutes,bucket.isoformat()) if source=="biquote" else (twelve_cached(symbol,minutes,DATA_KEY) if len(symbols)==1 else twelve_slow_cached(symbol,minutes,DATA_KEY)))
                     except LocalQuotaWait as exc:
                         queued=str(exc)
                         raw=last_raw.get(cache_key)
@@ -762,7 +762,7 @@ if page=="Monitor de mercado":
                 if raw is not None and not err:
                     try: calculations[symbol]=(indicators(raw["closed"]),None)
                     except ValueError as exc: calculations[symbol]=(None,str(exc))
-            snapshot={"signature":signature,"fetched":fetched,"checked_at":pd.Timestamp.now(tz="UTC"),"calculations":calculations}
+            snapshot={"signature":signature,"fetched":fetched,"checked_at":cycle_now,"calculations":calculations}
             st.session_state.monitor_snapshot=snapshot
         quote_view=None
         if source=="Twelve Data":
@@ -803,14 +803,31 @@ if page=="Monitor de mercado":
                 active=expiry is not None
                 target=last_start+pd.Timedelta(minutes=minutes)
                 stamp=target.tz_convert(BRASIL)
-                if monitor_observe(history,source,symbol,minutes,closed,score if direction!="AGUARDAR" else 0,reading_now):
-                    new_readings.append((symbol,direction))
+                monitor_observe(history,source,symbol,minutes,closed,score if direction!="AGUARDAR" else 0,reading_now)
                 record=history.get((source,symbol,minutes,target))
                 # If the provider revises the candle, do not present a contradictory alert as the original reading.
                 if record and direction!="AGUARDAR" and direction!=record["Leitura"]:
                     direction="AGUARDAR"
                 timing=target_timing(target,expiry,record["Registro UTC"],reading_now) if direction!="AGUARDAR" and record else None
                 if direction!="AGUARDAR" and not timing: direction="AGUARDAR"
+                # Mark only a real target candle, using the same confirmed reading.
+                if direction in ("CALL","PUT") and record and not queued:
+                    if record.get("Aviso de abertura UTC") is None and 0 <= (reading_now-target).total_seconds() <= ENTRY_WINDOW_SECONDS:
+                        candidate=forming_candle(raw["forming"],minutes,raw["observed_at"],reading_now)
+                        if quote_view and quote_view["key"]==(symbol,minutes):
+                            quoted=forming_candle(quote_view["quote"],minutes,quote_view["time"],reading_now)
+                            if quoted is not None: candidate=quoted
+                        if candidate is None and auto and source!="biquote":
+                            streamed,_=live_feed(source,DATA_KEY if source=="Twelve Data" else "").read(symbol,minutes)
+                            if streamed is not None and streamed.opening==target:
+                                candidate=streamed.frame()
+                        actual_opening=candidate.datetime.iloc[-1] if candidate is not None else None
+                        if timely_signal(target,reading_now,actual_opening):
+                            opening_bars[symbol]=candidate
+                            record["Aviso de abertura UTC"]=reading_now
+                            new_readings.append((symbol,direction))
+                    if record.get("Aviso de abertura UTC") is not None:
+                        opening_signals[symbol]=record["Aviso de abertura UTC"]
                 state="Dados recentes da fonte" if active else "Vela desatualizada / aguarde nova consulta"
                 if queued: state="Aguardando atualização do fornecedor"
                 rows.append({"Ativo":symbol,"Ordem técnica":abs(score) if active else -1,"Dados":state,"Leitura":LABELS[direction],"Leitura registrada (Brasília)":timing["recorded"] if timing else "—","Abertura da vela alvo (Brasília)":timing["opening"] if timing else "—","Fim da vela alvo (Brasília)":timing["closing"] if timing else "—","Atraso após abertura":timing["delay"] if timing else "—","Última vela (Brasília)":stamp.strftime("%d/%m %H:%M"),"Confluência":f"{score:+d}/4" if active else "—"})
@@ -826,8 +843,18 @@ if page=="Monitor de mercado":
                 if expiry is not None and now>=expiry:
                     details[asset]=(series,False,"AGUARDAR",None)
                     row.update({"Leitura":"AGUARDAR","Dados":"Vela-alvo encerrada; aguarde nova consulta","Ordem técnica":-1,"Confluência":"—","Abertura da vela alvo (Brasília)":"—","Fim da vela alvo (Brasília)":"—","Leitura registrada (Brasília)":"—","Atraso após abertura":"—"})
-        new_readings=[(asset,direction) for asset,direction in new_readings if asset in details and details[asset][2]==direction]
-        cadence="histórico ~1 min; transmissão contínua" if source in ("Kraken","biquote") else ("histórico ~1 min" if len(symbols)==1 else "histórico ~5 min (lista)")
+        new_readings=[(asset,direction) for asset,direction in new_readings
+                      if asset in details and details[asset][2]==direction
+                      and timely_signal(details[asset][3]-pd.Timedelta(minutes=minutes),now,
+                                        details[asset][3]-pd.Timedelta(minutes=minutes))]
+        # A slow multi-asset scan must not publish a late opening alert.
+        for asset in list(opening_signals):
+            if asset in opening_bars and not any(a==asset for a,_ in new_readings):
+                target=details[asset][0].datetime.iloc[-1]+pd.Timedelta(minutes=minutes)
+                history[(source,asset,minutes,target)].pop("Aviso de abertura UTC",None)
+                opening_signals.pop(asset,None)
+                opening_bars.pop(asset,None)
+        cadence="histórico na virada da vela / ~1 min; transmissão contínua" if source in ("Kraken","biquote") else ("histórico ~1 min" if len(symbols)==1 else "histórico ~5 min (lista)")
         source_status.caption(f"{source} · {'Atualização automática '+cadence if auto else 'Atualização manual'} · Brasília")
         if auto and source=="Twelve Data":
             st.caption("Consultas automáticas consomem a cota gratuita. Desative quando não estiver acompanhando.")
@@ -946,22 +973,33 @@ tick();setInterval(tick,250);
                     if auto: st.caption("Transmissão: "+live_state+" · consulta periódica como reserva.")
                 if observed is not None and partial is None:
                     st.caption("Histórico: "+observed.tz_convert(BRASIL).strftime("%H:%M:%S"))
+            # Keep the observed opening bar for the first marker render even
+            # if a later quote request failed. Never manufacture OHLC.
+            if partial is None and selected in opening_bars:
+                accepted=opening_bars[selected]
+                if accepted.datetime.iloc[-1] <= pd.Timestamp.now(tz="UTC") < accepted.datetime.iloc[-1]+pd.Timedelta(minutes=minutes):
+                    partial=accepted
             closing_at=partial.datetime.iloc[-1]+pd.Timedelta(minutes=minutes) if partial is not None else expiry if active else None
             chart_column,alerts_column=st.columns([5.5,1.1],gap="small",vertical_alignment="top")
             with chart_column:
                 detail(d,selected,minutes,active,compact=compact,live_direction=direction,target_zone=zone,simple=True,forming=partial,
-                       closing_at=closing_at,chart_key=f"terminal_{source}_{selected}_{minutes}_{compact}",overlays=overlays,source=source,forming_sampled=partial_sampled)
+                       closing_at=closing_at,chart_key=f"terminal_{source}_{selected}_{minutes}_{compact}",overlays=overlays,source=source,forming_sampled=partial_sampled,signal_history=history)
             with alerts_column:
                 st.markdown("**🎯 Aviso da vela atual**")
                 if active and direction in ("CALL","PUT") and expiry is not None and now<expiry:
-                    # The existing alert_direction check confirms that this is
-                    # the candle currently in progress, not the future candle.
-                    if direction=="CALL":
-                        st.success("🟢 COMPRE AGORA · SINAL TÉCNICO CALL")
+                    target=expiry-pd.Timedelta(minutes=minutes)
+                    opening_alert=selected in opening_signals and timely_signal(target,pd.Timestamp.now(tz="UTC"),target)
+                    if opening_alert:
+                        if direction=="CALL":
+                            st.success("🟢 COMPRE AGORA · SINAL TÉCNICO CALL")
+                        else:
+                            st.error("🔴 VENDA AGORA · SINAL TÉCNICO PUT")
+                        delay=(opening_signals[selected]-target).total_seconds()
+                        st.caption(f"Aviso registrado {delay:.1f} s após abertura.")
                     else:
-                        st.error("🔴 VENDA AGORA · SINAL TÉCNICO PUT")
+                        st.info("Leitura técnica "+direction+" · aguarde nova abertura")
                     st.caption("Leitura válida somente até "+expiry.tz_convert(BRASIL).strftime("%H:%M:%S")+" (Brasília).")
-                    st.caption("Aviso exibido durante a vela em andamento, não no instante exato de abertura. Não é ordem nem garantia de resultado.")
+                    st.caption("Aviso de abertura só nos primeiros 10 s com vela recebida; a fonte pode atrasar. Não é ordem nem garantia de resultado.")
                     st.markdown("**⏭️ Possível direção da próxima vela**")
                     st.caption("🟣 Possível "+("COMPRA" if direction=="CALL" else "VENDA")+" · projeção não confirmada. Reavaliar quando a próxima vela começar.")
                 else:
