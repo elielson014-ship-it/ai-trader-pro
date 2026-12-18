@@ -798,6 +798,22 @@ def apply_chart_selection(state, selection_key, pending_key, symbols):
     elif symbols and state.get(selection_key) not in symbols:
         state[selection_key]=symbols[0]
 
+def other_active_alerts(opportunities, details, selected, opening_signals, minutes, now):
+    """Show only other assets with a confirmed, unexpired opening signal."""
+    visible=[]
+    for row in opportunities:
+        asset=row["Ativo"]
+        if asset==selected or asset not in details: continue
+        _,active,direction,expiry=details[asset]
+        if not active or direction not in ("CALL","PUT") or expiry is None or now>=expiry: continue
+        target=expiry-pd.Timedelta(minutes=minutes)
+        recorded=opening_signals.get(asset)
+        if recorded is None or recorded>now or not timely_signal(target,recorded,target): continue
+        at_opening=timely_signal(target,now,target)
+        label=("COMPRA AGORA" if direction=="CALL" else "VENDA AGORA") if at_opening else ("CALL · registrado" if direction=="CALL" else "PUT · registrado")
+        visible.append((asset,row,direction,label))
+    return visible
+
 def queue_chart_selection(pending_key, symbol):
     # Notification buttons belong to a fragment; do not mutate a widget
     # owned by the full application from that fragment's callback.
@@ -1269,42 +1285,25 @@ tick();setInterval(tick,250);
                 detail(d,selected,minutes,active,compact=compact,live_direction=direction,target_zone=zone,simple=True,forming=chart_partial,
                        closing_at=closing_at,chart_key=f"terminal_{source}_{selected}_{minutes}_{compact}",overlays=overlays,source=source,forming_sampled=partial_sampled,signal_history=history,auto=auto)
             with alerts_column:
-                st.markdown("**🔔 Outros ativos**")
-                st.caption("Clique para abrir o gráfico.")
-                active_alerts={item["Ativo"]:item for item in opportunities}
-                # Keep the same buttons and keys when a candle closes or a
-                # signal changes. A click must still navigate after expiration.
-                for asset in symbols:
-                    alert_row=active_alerts.get(asset)
-                    is_selected=asset==selected
-                    if is_selected:
-                        icon,action="📊","Exibindo"
-                    elif alert_row:
-                        direction_alert=details[asset][2]
-                        alert_expiry=details[asset][3]
-                        alert_target=alert_expiry-pd.Timedelta(minutes=minutes)
-                        at_opening=(asset in opening_signals and timely_signal(alert_target,pd.Timestamp.now(tz="UTC"),alert_target))
-                        if direction_alert=="CALL":
-                            icon,action="🟢","COMPRA AGORA" if at_opening else "CALL"
-                        else:
-                            icon,action="🔴","VENDA AGORA" if at_opening else "PUT"
-                    else:
-                        icon,action="⚪","AGUARDAR" if asset in details else "Sem dados"
-                    with st.container(border=True):
-                        st.button(f"{icon} {asset} · {action}",
-                                  key="side_alert_"+source+"_"+category+"_"+str(minutes)+"_"+asset,
-                                  width="stretch",disabled=is_selected,
-                                  help="Exibido no gráfico" if is_selected else "Abrir gráfico de "+asset,
-                                  on_click=queue_chart_selection,args=(chart_pending_key,asset))
-                        if alert_row and not is_selected:
+                # Keep chart placement stable, but hide the other-asset
+                # list unless a real opening alert is still valid.
+                visible_alerts=other_active_alerts(opportunities,details,selected,opening_signals,minutes,pd.Timestamp.now(tz="UTC"))
+                if visible_alerts:
+                    st.markdown("**🔔 Sinais de outros ativos**")
+                    st.caption("Clique para abrir o gráfico.")
+                    for asset,alert_row,direction_alert,action in visible_alerts:
+                        icon="🟢" if direction_alert=="CALL" else "🔴"
+                        with st.container(border=True):
+                            st.button(f"{icon} {asset} · {action}",
+                                      key="side_alert_"+source+"_"+category+"_"+str(minutes)+"_"+asset,
+                                      width="stretch",help="Abrir gráfico de "+asset,
+                                      on_click=queue_chart_selection,args=(chart_pending_key,asset))
                             st.caption("Confluência "+alert_row["Confluência"]+" · até "+alert_row["Fim da vela alvo (Brasília)"])
-                if not active_alerts:
-                    st.caption("Sem sinais ativos.")
         if not details: st.caption("Leitura técnica, sem ordens de operação. Opções binárias têm alto risco.")
         # The watchlist remains accessible without pushing the chart down.
         if len(symbols)>1 or not details:
-            st.markdown("**Leituras dos ativos**")
-            st.dataframe(overview,hide_index=True,width="stretch",height=min(390,36*(len(overview)+1)+3))
+            with st.expander("Leituras dos ativos"):
+                st.dataframe(overview,hide_index=True,width="stretch",height=min(390,36*(len(overview)+1)+3))
         with st.expander("Tabela completa de leituras"):
             st.dataframe(ranking,hide_index=True,width="stretch")
         with st.expander("Histórico de leituras"):
