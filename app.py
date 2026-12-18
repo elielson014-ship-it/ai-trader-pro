@@ -435,9 +435,15 @@ if page=="Monitor de mercado":
     assets_slot=asset_col.container()
     toggles_slot=st.container()
     with toggles_slot:
+        hiove_mode=st.toggle("Acompanhar Hiove (lado a lado)",value=False,key="hiove_side_by_side",
+                             help="Ajusta o painel para comparar visualmente com a Hiove, sem acessar a corretora.")
         a,b=st.columns(2)
         auto=a.toggle("Atualizar automaticamente",value=True,key="monitor_auto_v41",help="Ligado: consulta enquanto a página está aberta. Desligue para poupar créditos da Twelve Data.")
         compact=b.toggle("Tela lado a lado",key="compact_monitor",help="Reduz a largura e o gráfico para usar em uma janela separada.")
+        if hiove_mode:
+            st.warning("MODO COMPARAÇÃO · Os preços deste gráfico NÃO são os da Hiove. Não use os sinais para entradas na corretora: não existe sincronização verificada.")
+            st.caption("No computador, abra a Hiove em outra janela e use Win + ← / Win + → para posicionar as duas lado a lado. Nenhuma senha da corretora é solicitada.")
+            compact=True
     if compact:
         st.markdown("""<style>
         .block-container{max-width:820px;padding:1rem 1rem 1.5rem!important}
