@@ -1195,7 +1195,11 @@ elif page=="Monitor de mercado":
                     elif direction=="PUT": st.error(short[LABELS["PUT"]])
                     elif row["Leitura"].startswith(("VIÉS DE COMPRA","SINAL TÉCNICO DE COMPRA")): st.info("↑ VIÉS DE COMPRA · SEM ENTRADA")
                     elif row["Leitura"].startswith(("VIÉS DE VENDA","SINAL TÉCNICO DE VENDA")): st.info("↓ VIÉS DE VENDA · SEM ENTRADA")
+                    elif row["Leitura"].startswith("ÚLTIMO SINAL TÉCNICO: COMPRA"): st.info("↑ ÚLTIMO SINAL: COMPRA · HISTÓRICO")
+                    elif row["Leitura"].startswith("ÚLTIMO SINAL TÉCNICO: VENDA"): st.info("↓ ÚLTIMO SINAL: VENDA · HISTÓRICO")
                     else: st.warning("AGUARDAR")
+                    if source=="biquote" and direction=="AGUARDAR":
+                        st.caption(row["Dados"])
                     if row["Fim da vela alvo (Brasília)"]!="—":
                         st.caption("Vela-alvo: "+row["Abertura da vela alvo (Brasília)"]+" — "+row["Fim da vela alvo (Brasília)"])
                         st.caption("Registro: "+row["Leitura registrada (Brasília)"]+" · "+row["Atraso após abertura"]+" após abertura. Não é hora de entrada.")
