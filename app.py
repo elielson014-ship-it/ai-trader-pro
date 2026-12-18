@@ -182,7 +182,7 @@ with st.sidebar:
     with st.expander("Minha conta"):
         st.write(email)
         st.button("Sair",on_click=logout,width="stretch")
-    st.caption("V.E.R.A IA · Versão 4.3")
+    st.caption("V.E.R.A IA · Versão 4.4")
 
 def chart(d, title, compact=False, target_zone=None, forming=None, minutes=None,
           terminal=False, overlays=True, closing_at=None, chart_key=None, forming_sampled=False):
@@ -937,7 +937,12 @@ if page=="Monitor de mercado":
             with st.container(border=True):
                 reading_slot,price_slot=st.columns([1.1,1])
                 with reading_slot:
-                    if direction=="CALL": st.success(short[LABELS["CALL"]])
+                    opening_alert=(active and direction in ("CALL","PUT") and expiry is not None
+                                   and selected in opening_signals
+                                   and timely_signal(expiry-pd.Timedelta(minutes=minutes),pd.Timestamp.now(tz="UTC"),expiry-pd.Timedelta(minutes=minutes)))
+                    if opening_alert and direction=="CALL": st.success("↑ COMPRE AGORA · CALL")
+                    elif opening_alert and direction=="PUT": st.error("↓ VENDA AGORA · PUT")
+                    elif direction=="CALL": st.success(short[LABELS["CALL"]])
                     elif direction=="PUT": st.error(short[LABELS["PUT"]])
                     else: st.warning("AGUARDAR")
                     if row["Fim da vela alvo (Brasília)"]!="—":
@@ -1041,28 +1046,8 @@ tick();setInterval(tick,250);
                 detail(d,selected,minutes,active,compact=compact,live_direction=direction,target_zone=zone,simple=True,forming=partial,
                        closing_at=closing_at,chart_key=f"terminal_{source}_{selected}_{minutes}_{compact}",overlays=overlays,source=source,forming_sampled=partial_sampled,signal_history=history,auto=auto)
             with alerts_column:
-                st.markdown("**🎯 Aviso da vela atual**")
-                if active and direction in ("CALL","PUT") and expiry is not None and now<expiry:
-                    target=expiry-pd.Timedelta(minutes=minutes)
-                    opening_alert=selected in opening_signals and timely_signal(target,pd.Timestamp.now(tz="UTC"),target)
-                    if opening_alert:
-                        if direction=="CALL":
-                            st.success("🟢 COMPRE AGORA · SINAL TÉCNICO CALL")
-                        else:
-                            st.error("🔴 VENDA AGORA · SINAL TÉCNICO PUT")
-                        delay=(opening_signals[selected]-target).total_seconds()
-                        st.caption(f"Aviso registrado {delay:.1f} s após abertura.")
-                    else:
-                        st.info("Leitura técnica "+direction+" · aguarde nova abertura")
-                    st.caption("Leitura válida somente até "+expiry.tz_convert(BRASIL).strftime("%H:%M:%S")+" (Brasília).")
-                    st.caption("Aviso de abertura só nos primeiros 10 s com vela recebida; a fonte pode atrasar. Não é ordem nem garantia de resultado.")
-                    st.markdown("**⏭️ Possível direção da próxima vela**")
-                    st.caption("🟣 Possível "+("COMPRA" if direction=="CALL" else "VENDA")+" · projeção não confirmada. Reavaliar quando a próxima vela começar.")
-                else:
-                    st.warning("🟡 AGUARDAR · sem sinal técnico atual válido")
-                st.divider()
                 st.markdown("**🔔 Outros ativos**")
-                st.caption("Clique no ativo para abrir o gráfico.")
+                st.caption("Clique para abrir o gráfico.")
                 active_alerts={item["Ativo"]:item for item in opportunities}
                 # Keep the same buttons and keys when a candle closes or a
                 # signal changes. A click must still navigate after expiration.
@@ -1073,7 +1058,13 @@ tick();setInterval(tick,250);
                         icon,action="📊","Exibindo"
                     elif alert_row:
                         direction_alert=details[asset][2]
-                        icon,action=("🟢","COMPRA") if direction_alert=="CALL" else ("🔴","VENDA")
+                        alert_expiry=details[asset][3]
+                        alert_target=alert_expiry-pd.Timedelta(minutes=minutes)
+                        at_opening=(asset in opening_signals and timely_signal(alert_target,pd.Timestamp.now(tz="UTC"),alert_target))
+                        if direction_alert=="CALL":
+                            icon,action="🟢","COMPRA AGORA" if at_opening else "CALL"
+                        else:
+                            icon,action="🔴","VENDA AGORA" if at_opening else "PUT"
                     else:
                         icon,action="⚪","AGUARDAR" if asset in details else "Sem dados"
                     with st.container(border=True):
@@ -1085,8 +1076,7 @@ tick();setInterval(tick,250);
                         if alert_row and not is_selected:
                             st.caption("Confluência "+alert_row["Confluência"]+" · até "+alert_row["Fim da vela alvo (Brasília)"])
                 if not active_alerts:
-                    st.caption("Sem sinais ativos; você ainda pode abrir qualquer ativo monitorado.")
-                st.caption("Sinais técnicos, não ordens. Atualizam conforme a consulta do histórico.")
+                    st.caption("Sem sinais ativos.")
         if not details: st.caption("Leitura técnica, sem ordens de operação. Opções binárias têm alto risco.")
         # The watchlist remains accessible without pushing the chart down.
         if len(symbols)>1 or not details:
@@ -1268,6 +1258,6 @@ else:
 
 A leitura soma quatro critérios com pesos iguais. Não é ChatGPT, não é um modelo treinado, não calcula confiança probabilística e não prevê com certeza a próxima vela. Dados antigos ou indisponíveis não geram leituras atuais. O app não executa operações reais nem acessa contas de corretoras. O simulador trabalha com pontos fictícios, cenários sintéticos ou CSVs históricos próprios.""")
     st.warning("Opções binárias envolvem risco elevado de perda. Use este terminal apenas para estudo e testes em demonstração.")
-    st.caption("Fonte de dados: Kraken ou Twelve Data, conforme seleção e direitos de acesso.")
+    st.caption("Fonte de dados: Kraken, biquote ou Twelve Data, conforme seleção e direitos de acesso.")
 st.divider()
 st.caption("V.E.R.A IA · Análise educacional e treino. Sem execução de operações reais.")
