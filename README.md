@@ -1,4 +1,4 @@
-# V.E.R.A IA · Versão 4.1
+# V.E.R.A IA · Versão 4.2
 
 Painel educacional de análise técnica com login privado, aprovação administrativa, monitor multiativo e arquivos CSV. Não é um modelo preditivo treinado nem executa operações.
 
@@ -60,3 +60,7 @@ O menu principal apresenta Analisar mercado, Treinar (demo), Importar histórico
 
 ## Velas em formação v4.1
 A atualização automática começa ativada (pode ser desligada). O gráfico mostra dados reais da vela atual, em traço separado, apenas se a fonte retornar OHLC do intervalo atual. Kraken: consulta aproximadamente a cada 15 segundos. Twelve Data: histórico aproximadamente a cada minuto quando há um ativo, ou a cada cinco minutos em listas; quando necessário, consulta adicional /quote para o ativo do gráfico aproximadamente uma vez por minuto. O timestamp de abertura do intervalo e o último horário informado devem pertencer à vela em formação; mercado fechado, resposta inválida ou vela vencida não geram uma vela provisória. A cota compartilhada permanece 6/min e 720/24h, incluindo catálogo, histórico e cotação; fontes podem impor restrições antes disso. Não é feed tick a tick nem sincronização com corretoras. A data de consulta é a hora da solicitação, não necessariamente a hora do negócio. Sem dado atual, mostra somente velas fechadas. Indicadores, alertas e histórico de acerto nunca usam a vela parcial, que não é promovida a fechada por passar do tempo.
+
+
+## Gráfico de negociação v4.2
+Visual original de terminal: gráfico central ampliado, velas preenchidas de alta/baixa, escala na direita, linha horizontal com o último preço recebido (ou fechamento anterior quando não há vela provisória), cursor em cruz, área da vela-alvo e marca vertical do horário teórico de fechamento da vela da fonte. O histórico é carregado, mas o zoom inicial destaca aproximadamente 36 velas no desktop e 22 no modo lado a lado. Ferramentas nativas permitem zoom, arrastar, restaurar escala e exportar imagem. O botão Indicadores no gráfico alterna as linhas de médias e bandas sem alterar os cálculos nem alertas; por padrão a visualização é limpa. O resumo multiativo fica abaixo do gráfico. Não há ordens, preço de entrada, expiração de operação ou conexão com corretora.
