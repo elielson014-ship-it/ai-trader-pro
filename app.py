@@ -263,6 +263,38 @@ def chart(d, title, compact=False, target_zone=None, forming=None, minutes=None,
         "responsive":True,
     })
 
+def broker_chart(d, symbol, minutes, forming=None):
+    import json
+    import streamlit.components.v1 as components
+    bars=pd.concat([d.tail(90),forming] if forming is not None and not forming.empty else [d.tail(90)],ignore_index=True)
+    if "datetime" not in bars.columns: return False
+    bars=bars.dropna(subset=["datetime","open","high","low","close"]).sort_values("datetime").drop_duplicates("datetime",keep="last")
+    data=[{"time":int(pd.Timestamp(r.datetime).timestamp()),"open":float(r.open),"high":float(r.high),"low":float(r.low),"close":float(r.close)} for r in bars.itertuples()]
+    if not data: return False
+    html="""<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"><style>
+html,body,#chart{margin:0;width:100%;height:100%;overflow:hidden;background:#0b1422}
+#label{position:absolute;top:8px;left:12px;color:#a8bdd4;font:12px system-ui;pointer-events:none}
+</style></head><body><div id="chart"></div><div id="label">__LABEL__</div>
+<script src="https://unpkg.com/lightweight-charts@4.2.3/dist/lightweight-charts.standalone.production.js"></script>
+<script>
+if(window.LightweightCharts){
+const root=document.getElementById('chart');
+const chart=LightweightCharts.createChart(root,{width:root.clientWidth,height:root.clientHeight,
+layout:{background:{type:'solid',color:'#0b1422'},textColor:'#a8bdd4'},
+grid:{vertLines:{color:'#1b2a3c'},horzLines:{color:'#1b2a3c'}},
+rightPriceScale:{borderColor:'#304056'},
+timeScale:{borderColor:'#304056',timeVisible:true,secondsVisible:false,rightOffset:5},
+handleScroll:{mouseWheel:true,pressedMouseMove:true},handleScale:{mouseWheel:true,pinch:true}});
+const candles=chart.addCandlestickSeries({upColor:'#26c998',downColor:'#f05268',
+borderUpColor:'#26c998',borderDownColor:'#f05268',wickUpColor:'#26c998',wickDownColor:'#f05268'});
+candles.setData(__DATA__);chart.timeScale().fitContent();
+new ResizeObserver(()=>chart.resize(root.clientWidth,root.clientHeight)).observe(root);
+}else{document.getElementById('label').textContent='Biblioteca do gráfico indisponível; verifique a conexão.'}
+</script></body></html>"""
+    html=html.replace("__DATA__",json.dumps(data,separators=(",",":"))).replace("__LABEL__",symbol.replace("<","").replace(">","")[:30]+" · M"+str(minutes))
+    components.html(html,height=530,scrolling=False)
+    return True
+
 def detail(d,symbol, minutes, active=True, historic=False, compact=False, live_direction=None,target_zone=None, simple=False, forming=None, closing_at=None, chart_key=None, overlays=True, forming_sampled=False):
     a=d.iloc[-1]
     label,score,votes=assessment(d)
@@ -285,8 +317,9 @@ def detail(d,symbol, minutes, active=True, historic=False, compact=False, live_d
             col1,col2=st.columns(2)
             col1.metric("Último fechamento",f"{a.close:.6g}")
             col2.metric("RSI 14",f"{a['RSI 14']:.1f}")
-        chart(d.tail(120),symbol,compact=compact,target_zone=target_zone,forming=forming,
-              minutes=minutes,terminal=simple,overlays=overlays,closing_at=closing_at,chart_key=chart_key,forming_sampled=forming_sampled)
+        if not (simple and broker_chart(d,symbol,minutes,forming=forming)):
+            chart(d.tail(120),symbol,compact=compact,target_zone=target_zone,forming=forming,
+                  minutes=minutes,terminal=simple,overlays=overlays,closing_at=closing_at,chart_key=chart_key,forming_sampled=forming_sampled)
         if simple:
             st.caption("Arraste para navegar · role para ampliar · linha pontilhada: preço recebido ou fechamento anterior.")
             st.caption("Transmissão não mede o atraso da corretora. Indicadores usam velas fechadas da consulta; não há garantia de entrada ou execução. Opções binárias têm alto risco.")
