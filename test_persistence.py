@@ -36,7 +36,7 @@ class PersistenceTest(unittest.TestCase):
             "Registro UTC":self.t,"Vela avaliada UTC":self.t,"Leitura":"CALL",
             "Confluência":5,"Direção observada":"—","Avaliação":"Pendente",
             "Aviso de abertura UTC":self.t,"Leitura observada UTC":self.t,
-            "Gatilho":"Rompimento de resistência","Confluências possíveis":7,"Regra":"5.0","Força":"Forte",
+            "Gatilho":"Rompimento de resistência","Confluências possíveis":7,"Regra":"5.0","Força":"Forte","Tendência":"Alta","Padrão de candle":"Engolfo de alta",
             "_opening_bar":{"open":123.45,"datetime":self.t}}}
         self.prefs={"vera_navigation":"Monitor de mercado","monitor_period":"5 minutos",
             "selection_Kraken_Criptomoedas":["BTC/USD","ETH/USD"],"monitor_sound":False,
@@ -54,6 +54,8 @@ class PersistenceTest(unittest.TestCase):
         self.assertNotIn("_opening_bar",history[self.key])
         self.assertEqual(history[self.key]["Aviso de abertura UTC"],self.t)
         self.assertEqual(history[self.key]["Força"],"Forte")
+        self.assertEqual(history[self.key]["Padrão de candle"],"Engolfo de alta")
+        self.assertEqual(history[self.key]["Tendência"],"Alta")
         self.assertEqual(AccountStore(storage,uuid4()).load(),({},{}))
         with self.assertRaises(ValueError): AccountStore(storage,"../someone")
     def test_pending_result_after_relogin_and_merge(self):
