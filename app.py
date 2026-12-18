@@ -159,7 +159,7 @@ if not user:
                         create_client(URL,ANON).auth.sign_up({"email":email2.strip(),"password":p1})
                         st.success("Solicitação recebida. Confirme seu e-mail, se solicitado, e aguarde a aprovação.")
                     except Exception: st.error("Não foi possível concluir o cadastro.")
-        st.caption("Acesso sujeito à aprovação. Sem conexão com corretoras. • Versão 5.2")
+        st.caption("Acesso sujeito à aprovação. Sem conexão com corretoras. • Versão 5.3")
     st.stop()
 
 email=(getattr(user,"email","") or "").lower()
@@ -309,7 +309,7 @@ with st.sidebar:
             st.warning("Há alterações não salvas. Tente sincronizar antes de sair.")
             st.button("Sair sem salvar",on_click=logout,args=(True,),width="stretch")
         st.button("Sair",on_click=logout,width="stretch")
-    st.caption("V.E.R.A IA · Versão 5.2")
+    st.caption("V.E.R.A IA · Versão 5.3")
 remember_monitor_settings()
 
 def chart(d, title, compact=False, target_zone=None, forming=None, minutes=None,
@@ -552,7 +552,7 @@ def detail(d,symbol, minutes, active=True, historic=False, compact=False, live_d
         else:
             draw_analysis_chart()
         if simple:
-            st.caption("Sinais: rompimento ou toque com rejeição confirmado; cruzamento isolado exige 4/7. Rompimento + cruzamento na mesma direção: FORTE. Uma vela de intervalo por ativo, fonte e período. ✓ WIN / ✕ LOSS: resultado técnico da vela fechada dos avisos de abertura. Setas cinza: leituras tardias, sem aviso de entrada.")
+            st.caption("Sinais: rompimento ou toque com rejeição confirmado; rompimentos próximos de LTA/LTB são bloqueados. Cruzamento isolado exige 4/7. Rompimento + cruzamento na mesma direção: FORTE. Uma vela de intervalo por ativo, fonte e período. ✓ WIN / ✕ LOSS: resultado técnico da vela fechada dos avisos de abertura. Setas cinza: leituras tardias, sem aviso de entrada.")
             st.caption("Transmissão não mede o atraso da corretora. Indicadores usam velas fechadas da consulta; não há garantia de entrada ou execução. Opções binárias têm alto risco.")
         if target_zone is not None: st.caption("Área colorida: intervalo da vela-alvo. A vela em formação, quando disponível, usa dados recebidos da fonte.")
         with st.expander("Indicadores e detalhes técnicos"):
@@ -1442,6 +1442,8 @@ elif page=="Administração" and is_admin:
 else:
     hero("Metodologia","Entenda os indicadores e os limites de cada leitura.")
     st.markdown("""**Rompimento:** fechamento acima da máxima ou abaixo da mínima das 20 velas fechadas anteriores.
+
+**Filtro LTA/LTB:** o rompimento é bloqueado se a vela ou um salto de preço atravessar/tocar a região de uma linha de tendência ativa. A tendência é estimada com os dois últimos fundos ascendentes (LTA) ou topos descendentes (LTB), confirmados por três velas fechadas de cada lado. Considera até 90 velas anteriores, último pivô de até 30 velas e tolerância de 20% da amplitude mediana das 20 anteriores. Um cruzamento de médias simultâneo não contorna esse bloqueio. As linhas não são exibidas no gráfico.
 
 **Toque e rejeição:** a vela toca a zona de suporte/resistência (20% da amplitude mediana das 20 velas anteriores), fecha de volta dentro da faixa na direção contrária ao toque e tem pavio de rejeição de pelo menos 40% da própria amplitude. Toque simultâneo nas duas regiões é descartado.
 
