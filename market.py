@@ -6,6 +6,7 @@ import urllib.parse
 import urllib.error
 import numpy as np
 import pandas as pd
+from alerting import MIN_CONFLUENCE
 
 CATALOG = {
     # Reserva para falhas de rede; não representa cobertura confirmada do plano.
@@ -282,7 +283,7 @@ def assessment(d):
     def vote(x,y): return int(x>y)-int(x<y)
     votes={"EMA 9 × EMA 21":vote(a["EMA 9"],a["EMA 21"]), "MACD × sinal":vote(a.MACD,a["Sinal MACD"]), "RSI × 50":vote(a["RSI 14"],50), "Últimos fechamentos":vote(a.close,b.close)}
     score=sum(votes.values())
-    return ("VIÉS DE ALTA" if score>=3 else "VIÉS DE BAIXA" if score<=-3 else "AGUARDAR"), score, votes
+    return ("VIÉS DE ALTA" if score>=MIN_CONFLUENCE else "VIÉS DE BAIXA" if score<=-MIN_CONFLUENCE else "AGUARDAR"), score, votes
 
 def historical_check(d, minutes=None):
     # Each reading uses only indicators available on the prior candle.
@@ -292,9 +293,22 @@ def historical_check(d, minutes=None):
     p=np.sign(d.close.diff()).fillna(0)
     score=up+mac+r+p
     next_move=np.sign(d.close.shift(-1)-d.open.shift(-1))
-    active=(score.abs()>=3)&next_move.notna()&(next_move!=0)&(np.arange(len(d))>=34)
-    if minutes is not None and "datetime" in d.columns:
-        active &= (d.datetime.shift(-1)-d.datetime)==pd.Timedelta(minutes=minutes)
+    # Cooldown is applied before judging outcomes, including ties.
+    eligible=(score.abs()>=MIN_CONFLUENCE)&next_move.notna()&(np.arange(len(d))>=34)
+    dated=minutes is not None and "datetime" in d.columns
+    if dated:
+        step=pd.Timedelta(minutes=minutes)
+        eligible &= (d.datetime.shift(-1)-d.datetime)==step
+    active=pd.Series(False,index=d.index)
+    last=None
+    for i in np.flatnonzero(eligible.to_numpy()):
+        target=d.datetime.iloc[i+1] if dated else i+1
+        pause=step if dated else 1
+        if last is not None and target-last<=pause:
+            continue
+        active.iloc[i]=True
+        last=target
+    active &= next_move!=0
     counts=int(active.sum())
     hits=int((active&(np.sign(score)==next_move)).sum())
     return hits, counts
