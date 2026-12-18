@@ -1211,6 +1211,21 @@ elif page=="Monitor de mercado":
                                        " · padrão "+conf.get("Padrão de candle","Nenhum")+
                                        " · gatilhos "+(", ".join(triggers) if triggers else "nenhum na última vela fechada")+
                                        " · confluência "+str(raw_score))
+                            # Levels are computed from earlier CLOSED candles.
+                            # Never treat the current, forming chart bar as a
+                            # confirmed breakout.
+                            from market import BREAKOUT_LOOKBACK
+                            if len(d)>BREAKOUT_LOOKBACK:
+                                previous=d.iloc[-(BREAKOUT_LOOKBACK+1):-1]
+                                resistance=float(previous.high.max())
+                                support=float(previous.low.min())
+                                close=float(d.close.iloc[-1])
+                                closed_at=d.datetime.iloc[-1].tz_convert(BRASIL).strftime("%H:%M")
+                                status=("rompimento de alta" if close>resistance else
+                                        "rompimento de baixa" if close<support else
+                                        "dentro do suporte/resistência")
+                                st.caption(f"Última vela fechada {closed_at} · fechamento {close:.5f} · resistência {resistance:.5f} · suporte {support:.5f} · {status}")
+
 
                     if row["Fim da vela alvo (Brasília)"]!="—":
                         st.caption("Vela-alvo: "+row["Abertura da vela alvo (Brasília)"]+" — "+row["Fim da vela alvo (Brasília)"])
