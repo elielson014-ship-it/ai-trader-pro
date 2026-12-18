@@ -851,40 +851,11 @@ if page=="Monitor de mercado":
         overview=ranking[["Ativo","Leitura","Fim da vela alvo (Brasília)","Dados"]].copy()
         overview["Leitura"]=overview["Leitura"].map(lambda value:short.get(value,value))
         overview=overview.rename(columns={"Fim da vela alvo (Brasília)":"Vela-alvo até","Dados":"Situação"})
-        # Compact watchlist signals immediately above the chart; no tall cards.
         opportunities=[row for row in rows if row["Ativo"] in details
                        and details[row["Ativo"]][1]
                        and details[row["Ativo"]][2] in ("CALL","PUT")
                        and details[row["Ativo"]][3] is not None
                        and now<details[row["Ativo"]][3]]
-        st.markdown("**🔔 Alertas dos ativos acompanhados · clique para abrir o gráfico**")
-        if opportunities:
-            st.caption(f"{len(opportunities)} oportunidade(s) em {len(symbols)} ativos · leituras técnicas, não ordens de entrada.")
-            def alert_button(row):
-                asset=row["Ativo"]
-                direction=details[asset][2]
-                icon="🟢" if direction=="CALL" else "🔴"
-                label=f"{icon} {asset} · {'COMPRA' if direction=='CALL' else 'VENDA'} · {row['Confluência']}"
-                st.button(label,key="open_opportunity_"+source+"_"+category+"_"+str(minutes)+"_"+asset,
-                          use_container_width=True,
-                          help="Vela-alvo até "+row["Fim da vela alvo (Brasília)"]+" · clique para mostrar o gráfico",
-                          on_click=lambda chosen=asset: st.session_state.update({"detail_"+source+"_"+category:chosen}))
-            for start in range(0,min(len(opportunities),4),4):
-                cols=st.columns(min(4,len(opportunities)-start))
-                for col,row in zip(cols,opportunities[start:start+4]):
-                    with col: alert_button(row)
-            if len(opportunities)>4:
-                with st.expander(f"Ver mais {len(opportunities)-4} alertas"):
-                    for start in range(4,len(opportunities),4):
-                        cols=st.columns(min(4,len(opportunities)-start))
-                        for col,row in zip(cols,opportunities[start:start+4]):
-                            with col: alert_button(row)
-        else:
-            st.caption("🟡 AGUARDAR · nenhum sinal válido nesta consulta.")
-        if not auto:
-            st.caption("Ative a atualização automática para novas leituras.")
-        elif source=="biquote":
-            st.caption("Alertas reavaliados aproximadamente a cada 60 s; gráfico atualiza com mais frequência.")
         if details:
             selector,indicator_control=st.columns([2,1],vertical_alignment="center")
             if len(details)>1:
@@ -986,8 +957,31 @@ tick();setInterval(tick,250);
                 if observed is not None and partial is None:
                     st.caption("Histórico: "+observed.tz_convert(BRASIL).strftime("%H:%M:%S"))
             closing_at=partial.datetime.iloc[-1]+pd.Timedelta(minutes=minutes) if partial is not None else expiry if active else None
-            detail(d,selected,minutes,active,compact=compact,live_direction=direction,target_zone=zone,simple=True,forming=partial,
-                   closing_at=closing_at,chart_key=f"terminal_{source}_{selected}_{minutes}_{compact}",overlays=overlays,source=source,forming_sampled=partial_sampled)
+            chart_column,alerts_column=st.columns([3.7,1.35],gap="small",vertical_alignment="top")
+            with chart_column:
+                detail(d,selected,minutes,active,compact=compact,live_direction=direction,target_zone=zone,simple=True,forming=partial,
+                       closing_at=closing_at,chart_key=f"terminal_{source}_{selected}_{minutes}_{compact}",overlays=overlays,source=source,forming_sampled=partial_sampled)
+            with alerts_column:
+                st.markdown("**🔔 Outros ativos**")
+                st.caption("Clique no sinal para abrir o gráfico.")
+                if opportunities:
+                    for alert_row in opportunities:
+                        asset=alert_row["Ativo"]
+                        if asset==selected:continue
+                        direction_alert=details[asset][2]
+                        icon="🟢" if direction_alert=="CALL" else "🔴"
+                        with st.container(border=True):
+                            st.button(f"{icon} {asset} · {'COMPRA' if direction_alert=='CALL' else 'VENDA'}",
+                                      key="side_alert_"+source+"_"+category+"_"+str(minutes)+"_"+asset,
+                                      use_container_width=True,
+                                      help="Abrir gráfico de "+asset,
+                                      on_click=lambda chosen=asset: st.session_state.update({"detail_"+source+"_"+category:chosen}))
+                            st.caption("Confluência "+alert_row["Confluência"]+" · até "+alert_row["Fim da vela alvo (Brasília)"])
+                    if len(opportunities)==1 and opportunities[0]["Ativo"]==selected:
+                        st.caption("Sem outros ativos com sinal ativo.")
+                else:
+                    st.info("🟡 AGUARDAR · sem sinais ativos.")
+                st.caption("Sinais técnicos, não ordens. Atualizam conforme a consulta do histórico.")
         if not details: st.caption("Leitura técnica, sem ordens de operação. Opções binárias têm alto risco.")
         # The watchlist remains accessible without pushing the chart down.
         if len(symbols)>1 or not details:
