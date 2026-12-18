@@ -1,0 +1,18 @@
+<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"><style>
+*{box-sizing:border-box}html,body{margin:0;height:100%;background:#0c0914;color:#f5edff;font-family:Arial,sans-serif;overflow:hidden}
+#terminal{display:flex;height:100%;width:100%}#tools{width:43px;flex-shrink:0;background:#170e23;border-right:1px solid #46245b;display:flex;flex-direction:column;align-items:center;padding-top:15px;gap:17px}
+#tools button{background:none;border:0;color:#c7a6d8;font-size:19px;cursor:pointer}#tools button:hover{color:#d76cff}
+#middle{flex:1;min-width:0;display:flex;flex-direction:column}#top{height:45px;display:flex;align-items:center;gap:16px;padding:0 14px;background:#1c102a;border-bottom:1px solid #46245b;font-size:13px}
+#top strong{color:#e7f5ff}#top span{color:#8da5bd}#chartwrap{flex:1;position:relative;min-height:0}#chart{position:absolute;inset:0}
+#clock{position:absolute;right:75px;top:12px;color:#e1e9f5;background:#101b2cc9;padding:7px 9px;border-radius:5px;font-size:12px;pointer-events:none}
+#side{display:none}
+#side h3{font-size:14px;margin:0 0 7px}#side .muted{font-size:11px;color:#91a7bf}#side .value{font-size:20px;font-weight:bold}#side .box{background:#29173b;border-radius:7px;padding:11px}
+#side .source{color:#f0c77a;font-size:11px;line-height:1.5}
+@media(max-width:700px){#side{width:125px;padding:9px 6px}#side .value{font-size:15px}#tools{width:32px}#top{gap:8px;padding:0 7px;font-size:11px}}
+</style></head><body><div id="terminal"><div id="tools"><button title="Aproximar" id="zoomIn">＋</button><button title="Afastar" id="zoomOut">－</button><button title="Voltar ao preço atual" id="reset">⌖</button><button title="Mostrar ou ocultar cruzamento do cursor" id="crosshair" aria-pressed="true">┼</button></div>
+<div id="middle"><div id="top"><strong>V.E.R.A IA</strong><span id="instrument"></span><span id="feed-label">Velas reais recebidas</span></div><div id="chartwrap"><div id="chart"></div><div id="clock">Sincronizando relógio...</div></div></div>
+<div id="side"><h3>Monitor de mercado</h3><div class="box"><div class="muted">Preço da última amostra</div><div class="value" id="price">—</div></div><div class="box"><div class="muted">Tempo restante da vela</div><div class="value" id="remaining">—</div></div><div class="box"><div class="muted">Horário Brasília</div><div class="value" id="time">—</div></div><div class="source">Fonte externa. Sem ordens de compra ou venda.</div></div></div>
+<script src="https://unpkg.com/lightweight-charts@4.2.3/dist/lightweight-charts.standalone.production.js"></script>
+<script src="chart-core.js"></script>
+<script src="chart.js"></script>
+</body></html>
