@@ -1,0 +1,18 @@
+{
+  "name": "V.E.R.A IA Mobile",
+  "short_name": "V.E.R.A IA",
+  "description": "Acesso móvel ao painel V.E.R.A IA",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#100c17",
+  "theme_color": "#17111f",
+  "icons": [
+    {
+      "src": "./icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
