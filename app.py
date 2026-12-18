@@ -1,4 +1,5 @@
 import os
+import math
 import re
 import secrets
 from io import BytesIO
@@ -16,7 +17,7 @@ from market import ProviderRateLimit, CATALOG, KRAKEN, INTERVALS, fetch_market, 
 st.set_page_config(page_title="V.E.R.A IA", page_icon="📈", layout="wide", initial_sidebar_state="auto")
 st.markdown("""
 <style>
-.block-container{max-width:1160px;padding-top:2rem;padding-bottom:2.5rem}
+.block-container{max-width:1400px;padding-top:1.5rem;padding-bottom:2.5rem}
 [data-testid="stSidebar"]{border-right:1px solid #223149}
 [data-testid="stMetric"]{padding:16px 18px;background:#131e30;border:1px solid #253750;border-radius:14px}
 [data-testid="stMetricLabel"]{color:#97a9c2;font-size:.85rem}
@@ -110,7 +111,7 @@ if not user:
                         create_client(URL,ANON).auth.sign_up({"email":email2.strip(),"password":p1})
                         st.success("Solicitação recebida. Confirme seu e-mail, se solicitado, e aguarde a aprovação.")
                     except Exception: st.error("Não foi possível concluir o cadastro.")
-        st.caption("Acesso sujeito à aprovação. Sem conexão com corretoras. • Versão 4.1")
+        st.caption("Acesso sujeito à aprovação. Sem conexão com corretoras. • Versão 4.2")
     st.stop()
 
 email=(getattr(user,"email","") or "").lower()
@@ -149,31 +150,118 @@ with st.sidebar:
     with st.expander("Minha conta"):
         st.write(email)
         st.button("Sair",on_click=logout,width="stretch")
-    st.caption("V.E.R.A IA · Versão 4.1")
+    st.caption("V.E.R.A IA · Versão 4.2")
 
-def chart(d, title, compact=False,target_zone=None, forming=None):
-    x=d.datetime.dt.tz_convert(BRASIL) if "datetime" in d.columns else d.index
+def chart(d, title, compact=False, target_zone=None, forming=None, minutes=None,
+          terminal=False, overlays=True, closing_at=None, chart_key=None):
+    # Local naive display coordinates make every trace, cursor and time marker
+    # use precisely the same Brasília clock even for UTC feeds.
+    dated="datetime" in d.columns
+    def local_time(series):
+        return series.dt.tz_convert(BRASIL).dt.tz_localize(None)
+    def local_stamp(value):
+        return value.tz_convert(BRASIL).tz_localize(None)
+    x=local_time(d.datetime) if dated else d.index
+    live=forming is not None and not forming.empty
+    latest=float(forming.close.iloc[-1] if live else d.close.iloc[-1])
+    # Enough decimals for both Forex and low-priced digital currencies.
+    spread=float(d.high.tail(35).max()-d.low.tail(35).min())
+    magnitude=abs(latest)
+    digits=max(2,min(8,int(max(0,-math.floor(math.log10(max(magnitude,1e-12)))))+4))
+    if 10 <= magnitude < 1000: digits=3
+    elif magnitude>=1000: digits=2
+    if spread>0: digits=max(digits,min(8,max(0,2-math.floor(math.log10(spread)))))
+    price_text=f"{latest:.{digits}f}"
+    up,down="#26c998","#f05268"
+    bg="#0b1422"
     f=go.Figure()
-    f.add_trace(go.Candlestick(x=x,open=d.open,high=d.high,low=d.low,close=d.close,name="Velas fechadas",increasing_line_color="#31d9b5",decreasing_line_color="#fb7185"))
-    if forming is not None and not forming.empty:
-        # Provisional provider OHLC only, never included in indicator series.
-        f.add_trace(go.Candlestick(x=forming.datetime.dt.tz_convert(BRASIL),open=forming.open,high=forming.high,low=forming.low,close=forming.close,name="Vela em formação",increasing_line_color="#76e7ca",increasing_fillcolor="rgba(49,217,181,.35)",decreasing_line_color="#fda4af",decreasing_fillcolor="rgba(251,113,133,.35)",opacity=.85))
-    for name,color in [("EMA 9","#58c8fa"),("EMA 21","#fbbf24"),("Banda superior","#6e809f"),("Banda inferior","#6e809f")]:
-        if compact and "Banda" in name: continue
-        f.add_trace(go.Scatter(x=x,y=d[name],name=name,mode="lines",line=dict(color=color,width=1.3,dash="dot" if "Banda" in name else "solid")))
-    f.update_layout(template="plotly_dark",paper_bgcolor="#131e30",plot_bgcolor="#131e30",height=290 if compact else 470,margin=dict(l=4,r=4,t=40 if compact else 30,b=12),legend=dict(orientation="h",y=1.06 if compact else 1.08,font=dict(size=10 if compact else 12)),xaxis_rangeslider_visible=False,hovermode="x unified",font=dict(color="#a8bdd4"),xaxis=dict(showgrid=False),yaxis=dict(gridcolor="#25354b",side="right",tickformat=".6~g"),title=None)
-    if target_zone is not None and "datetime" in d.columns:
+    def candles(frame, timestamps, name, provisional=False):
+        texts=[]
+        for stamp,(_,row) in zip(timestamps,frame.iterrows()):
+            dt=stamp.strftime("%d/%m · %H:%M") if dated else f"Vela {stamp+1}"
+            texts.append(f"<b>{name}</b><br>{dt}<br>Abertura: {row.open:.{digits}f}<br>Máxima: {row.high:.{digits}f}<br>Mínima: {row.low:.{digits}f}<br>{'Último preço' if provisional else 'Fechamento'}: {row.close:.{digits}f}")
+        f.add_trace(go.Candlestick(x=timestamps,open=frame.open,high=frame.high,low=frame.low,close=frame.close,
+            name=name,text=texts,hoverinfo="text",
+            increasing_line_color="#78ebc7" if provisional else up,
+            decreasing_line_color="#ffabb7" if provisional else down,
+            increasing_fillcolor="rgba(38,201,152,.55)" if provisional else up,
+            decreasing_fillcolor="rgba(240,82,104,.55)" if provisional else down,
+            line_width=1.5 if provisional else 1))
+    candles(d,x,"Velas fechadas")
+    if live:
+        # Only actual, separately validated provider OHLC belongs in this trace.
+        candles(forming,local_time(forming.datetime),"Vela em formação",True)
+    if overlays:
+        for name,color in [("EMA 9","#53bdfa"),("EMA 21","#edc45c"),("Banda superior","#6e809f"),("Banda inferior","#6e809f")]:
+            if compact and "Banda" in name: continue
+            f.add_trace(go.Scatter(x=x,y=d[name],name=name,mode="lines",line=dict(color=color,width=1.15,dash="dot" if "Banda" in name else "solid"),hovertemplate=f"{name}: %{{y:.{digits}f}}<extra></extra>"))
+    f.update_layout(template="plotly_dark",paper_bgcolor=bg,plot_bgcolor=bg,
+        height=380 if compact else (570 if terminal else 460),
+        margin=dict(l=8,r=76,t=50,b=78 if overlays else 52),
+        showlegend=overlays,
+        legend=dict(orientation="h",y=-.13,x=0,font=dict(size=10),bgcolor="rgba(0,0,0,0)"),
+        hovermode="closest",hoverlabel=dict(bgcolor="#142337",font_color="#ecf5ff",bordercolor="#37506b"),
+        dragmode="pan",font=dict(color="#a3b4ca",size=11),
+        xaxis=dict(rangeslider=dict(visible=False),showgrid=True,gridcolor="#1b2a3c",zeroline=False,
+            showline=True,linecolor="#304056",showspikes=True,spikemode="across",spikesnap="cursor",spikecolor="#91a7c2",spikedash="dot",spikethickness=1,
+            tickformat="%d/%m %H:%M" if dated and minutes and minutes>=60 else ("%H:%M" if dated else None),
+            hoverformat="%d/%m %H:%M" if dated else None,nticks=6 if compact else 9),
+        yaxis=dict(side="right",showgrid=True,gridcolor="#1b2a3c",zeroline=False,showline=True,linecolor="#304056",
+            showspikes=True,spikemode="across",spikesnap="cursor",spikecolor="#91a7c2",spikedash="dot",spikethickness=1,
+            tickformat=f".{digits}f",nticks=8 if compact else 10),
+        uirevision=chart_key or str(title),title=None,
+        modebar=dict(bgcolor="rgba(11,20,34,.88)",color="#a3b4ca",activecolor="#36dcb1"))
+    # The line may represent a historical close, not a current tradable quote.
+    price_color="#39d5b0" if live else "#859bb6"
+    f.add_shape(type="line",xref="paper",x0=0,x1=1,yref="y",y0=latest,y1=latest,
+        line=dict(color=price_color,width=1,dash="dot"),layer="above")
+    f.add_annotation(xref="paper",x=1,xanchor="right",yref="y",y=latest,yanchor="middle",
+        text=price_text,showarrow=False,bgcolor=price_color,borderpad=4,font=dict(color="#07151b",size=11))
+    if dated and target_zone is not None:
         opening,closing,direction=target_zone
-        lo,hi=opening.tz_convert(BRASIL),closing.tz_convert(BRASIL)
-        color="#31d9b5" if direction=="CALL" else "#fb7185"
-        step=hi-lo
-        # Highlight the target time window; do not draw or predict its OHLC candle.
-        f.add_shape(type="rect",xref="x",yref="paper",x0=lo.isoformat(),x1=hi.isoformat(),y0=0,y1=1,fillcolor=color,opacity=.17,line=dict(color=color,width=1),layer="below")
-        f.add_annotation(x=hi.isoformat(),y=.98,xref="x",yref="paper",text="VELA-ALVO · "+direction,xanchor="right",yanchor="top",showarrow=False,font=dict(color=color,size=11),bgcolor="#111c2e",borderpad=4)
-        f.update_xaxes(range=[(x.iloc[0]-step*.5).isoformat(),(hi+step*.4).isoformat()])
-    st.plotly_chart(f,width="stretch",config={"displaylogo":False})
+        lo,hi=local_stamp(opening),local_stamp(closing)
+        color=up if direction=="CALL" else down
+        # Highlight only the actual analysis interval; no imaginary future candles.
+        f.add_shape(type="rect",xref="x",yref="paper",x0=lo,x1=hi,y0=0,y1=1,
+            fillcolor=color,opacity=.09,line=dict(color=color,width=1),layer="below")
+        f.add_annotation(x=lo+(hi-lo)/2,y=1,xref="x",yref="paper",
+            text="VELA-ALVO · "+direction,xanchor="center",yanchor="top",
+            showarrow=False,font=dict(color=color,size=10),bgcolor=bg,borderpad=3)
+    if dated and closing_at is not None:
+        hi=local_stamp(closing_at)
+        f.add_shape(type="line",xref="x",x0=hi,x1=hi,yref="paper",y0=0,y1=1,
+            line=dict(color="#e7bd6d",width=1.3,dash="dash"),layer="above")
+        f.add_annotation(xref="x",x=hi,yref="paper",y=0,xanchor="right",yanchor="bottom",
+            text="Fecha "+hi.strftime("%H:%M"),showarrow=False,
+            bgcolor="#3a3021",font=dict(color="#ffe1a3",size=10),borderpad=3)
+    if terminal and dated and minutes:
+        step=pd.Timedelta(minutes=minutes)
+        # Load the historical series but initially zoom to a readable window.
+        visible_count=22 if compact else 36
+        left=x.iloc[max(0,len(x)-visible_count)]-step*.65
+        right=(local_time(forming.datetime).iloc[-1] if live else x.iloc[-1])+step*2.9
+        if closing_at is not None: right=max(right,local_stamp(closing_at)+step*1.7)
+        f.update_xaxes(range=[left,right])
+        # Size the price scale for the visible candles, not the hidden older
+        # history; this keeps recent real market movements legible.
+        window=d.tail(visible_count)
+        limits=[float(window.low.min()),float(window.high.max())]
+        if live: limits.extend([float(forming.low.min()),float(forming.high.max())])
+        if overlays:
+            names=["EMA 9","EMA 21"] if compact else ["EMA 9","EMA 21","Banda superior","Banda inferior"]
+            for name in names:
+                for value in (window[name].min(),window[name].max()):
+                    if pd.notna(value) and math.isfinite(float(value)): limits.append(float(value))
+        lower,upper=min(limits),max(limits)
+        pad=max((upper-lower)*.12,abs(latest)*.00002,1e-10)
+        f.update_yaxes(range=[lower-pad,upper+pad])
+    st.plotly_chart(f,width="stretch",key=chart_key,config={
+        "displaylogo":False,"displayModeBar":True,"scrollZoom":True,
+        "modeBarButtonsToRemove":["select2d","lasso2d","toggleSpikelines"],
+        "responsive":True,
+    })
 
-def detail(d,symbol, minutes, active=True, historic=False, compact=False, live_direction=None,target_zone=None, simple=False, forming=None):
+def detail(d,symbol, minutes, active=True, historic=False, compact=False, live_direction=None,target_zone=None, simple=False, forming=None, closing_at=None, chart_key=None):
     a=d.iloc[-1]
     label,score,votes=assessment(d)
     label=label if active or historic else "AGUARDAR • DADOS ANTIGOS"
@@ -195,7 +283,11 @@ def detail(d,symbol, minutes, active=True, historic=False, compact=False, live_d
             col1,col2=st.columns(2)
             col1.metric("Último fechamento",f"{a.close:.6g}")
             col2.metric("RSI 14",f"{a['RSI 14']:.1f}")
-        chart(d.tail(40 if compact else 80) if target_zone is not None else d.tail(60 if compact else 100),symbol,compact=compact,target_zone=target_zone,forming=forming)
+        overlays=st.toggle("Indicadores no gráfico",value=False,key="chart_overlays",help="Mostra médias móveis e bandas. A análise técnica continua ativa mesmo quando as linhas estão ocultas.") if simple else True
+        chart(d.tail(120),symbol,compact=compact,target_zone=target_zone,forming=forming,
+              minutes=minutes,terminal=simple,overlays=overlays,closing_at=closing_at,chart_key=chart_key)
+        if simple:
+            st.caption("Arraste para navegar · role o mouse para ampliar · linha pontilhada: último preço recebido ou fechamento anterior.")
         if target_zone is not None: st.caption("Área colorida: intervalo da vela-alvo. A vela em formação, quando disponível, usa dados recebidos da fonte.")
         with st.expander("Indicadores e detalhes técnicos"):
             if simple:
@@ -454,35 +546,33 @@ if page=="Monitor de mercado":
             st.audio(alert_wav(next(iter(types)) if len(types)==1 else "MIXED"),format="audio/wav",autoplay=True)
         ranking=pd.DataFrame(rows).sort_values("Ordem técnica",ascending=False).drop(columns="Ordem técnica")
         short={LABELS["CALL"]:"↑ ALTA (CALL)",LABELS["PUT"]:"↓ BAIXA (PUT)",LABELS["AGUARDAR"]:"AGUARDAR"}
-        st.subheader("Resultado da análise")
-        st.caption("Leitura técnica, não ordem de operação. Opções binárias têm alto risco. Cotações podem divergir da corretora.")
+        st.subheader("Gráfico de mercado")
+        st.caption("Leitura técnica · sem ordens de operação · opções binárias têm alto risco. Cotações podem divergir da corretora.")
         overview=ranking[["Ativo","Leitura","Fim da vela alvo (Brasília)","Dados"]].copy()
         overview["Leitura"]=overview["Leitura"].map(lambda value:short.get(value,value))
         overview=overview.rename(columns={"Fim da vela alvo (Brasília)":"Vela-alvo até","Dados":"Situação"})
-        # One compact overview for the entire watchlist; no repeated cards or large technical table.
-        if len(symbols)>1 or not details:
-            st.dataframe(overview,hide_index=True,width="stretch",height=min(390,36*(len(overview)+1)+3))
         if details:
             selected=st.selectbox("Gráfico e leitura do ativo",list(details),key="detail_"+source+"_"+category) if len(details)>1 else next(iter(details))
             d,active,direction,expiry=details[selected]
             row=next(r for r in rows if r["Ativo"]==selected)
+            # Reading and latest source price share one compact header.
             with st.container(border=True):
-                st.markdown(f"**{selected} · M{minutes}**")
-                if direction=="CALL": st.success(short[LABELS["CALL"]])
-                elif direction=="PUT": st.error(short[LABELS["PUT"]])
-                else: st.warning("AGUARDAR")
-                if row["Fim da vela alvo (Brasília)"]!="—":
-                    left,right=st.columns(2)
-                    left.markdown("**Vela abre**\n\n"+row["Abertura da vela alvo (Brasília)"])
-                    right.markdown("**Vela fecha**\n\n"+row["Fim da vela alvo (Brasília)"])
-                    st.caption("Leitura registrada: "+row["Leitura registrada (Brasília)"]+" · "+row["Atraso após abertura"]+" após abertura. Horários da fonte, não momentos de entrada.")
-                elif not active:
-                    st.caption(str(row["Dados"]))
-                else:
-                    st.caption("Indicadores sem concordância suficiente para uma leitura direcional.")
-                if expiry is not None and active:
-                    remaining=max(0,int((expiry-now).total_seconds()))
-                    st.caption(f"Fim teórico da vela: {expiry.tz_convert(BRASIL).strftime('%H:%M:%S')} · {remaining//60:02d}:{remaining%60:02d} restantes na verificação.")
+                reading_slot,price_slot=st.columns([1.1,1])
+                with reading_slot:
+                    st.markdown(f"**{selected} · M{minutes}**")
+                    if direction=="CALL": st.success(short[LABELS["CALL"]])
+                    elif direction=="PUT": st.error(short[LABELS["PUT"]])
+                    else: st.warning("AGUARDAR")
+                    if row["Fim da vela alvo (Brasília)"]!="—":
+                        st.caption("Vela-alvo: "+row["Abertura da vela alvo (Brasília)"]+" — "+row["Fim da vela alvo (Brasília)"])
+                        st.caption("Registro: "+row["Leitura registrada (Brasília)"]+" · "+row["Atraso após abertura"]+" após abertura. Não é hora de entrada.")
+                    elif not active:
+                        st.caption(str(row["Dados"]))
+                    else:
+                        st.caption("Sem concordância técnica suficiente.")
+                    if expiry is not None and active:
+                        remaining=max(0,int((expiry-now).total_seconds()))
+                        st.caption(f"Fechamento teórico da vela: {expiry.tz_convert(BRASIL).strftime('%H:%M:%S')} · {remaining//60:02d}:{remaining%60:02d} restantes.")
             zone=(expiry-pd.Timedelta(minutes=minutes),expiry,direction) if active and direction in ("CALL","PUT") else None
             # A partial is only visual. Never feed quote OHLC into d, score or history.
             chosen=next((record for record in snapshot["fetched"] if record[0]==selected),None)
@@ -503,14 +593,22 @@ if page=="Monitor de mercado":
                 partial=forming_candle(partial,minutes,partial_time,pd.Timestamp.now(tz="UTC"))
             if partial is not None and partial.datetime.iloc[-1]<=d.datetime.iloc[-1]:
                 partial=None
-            if partial is not None:
-                st.metric("Último preço recebido · vela em formação",f"{partial.close.iloc[-1]:.8g}")
-                st.caption(f"Vela provisória, pode mudar · consulta às {partial_time.tz_convert(BRASIL).strftime('%H:%M:%S')} (Brasília). Indicadores usam apenas velas fechadas.")
-            else:
-                st.caption(quote_error or "Sem vela em formação recebida da fonte para este intervalo. Mostrando somente velas fechadas.")
-            if observed is not None:
-                st.caption("Histórico consultado às "+observed.tz_convert(BRASIL).strftime("%H:%M:%S")+" (Brasília).")
-            detail(d,selected,minutes,active,compact=compact,live_direction=direction,target_zone=zone,simple=True,forming=partial)
+            with price_slot:
+                if partial is not None:
+                    st.metric("Último preço recebido · vela em formação",f"{partial.close.iloc[-1]:.8g}")
+                    st.caption(f"Consulta às {partial_time.tz_convert(BRASIL).strftime('%H:%M:%S')} (Brasília). Vela provisória.")
+                else:
+                    st.metric("Último fechamento informado",f"{d.close.iloc[-1]:.8g}")
+                    st.caption(quote_error or "Sem vela em formação recebida da fonte.")
+                if observed is not None:
+                    st.caption("Histórico: "+observed.tz_convert(BRASIL).strftime("%H:%M:%S"))
+            closing_at=partial.datetime.iloc[-1]+pd.Timedelta(minutes=minutes) if partial is not None else expiry if active else None
+            detail(d,selected,minutes,active,compact=compact,live_direction=direction,target_zone=zone,simple=True,forming=partial,
+                   closing_at=closing_at,chart_key=f"terminal_{source}_{selected}_{minutes}_{compact}")
+        # The watchlist remains accessible without pushing the chart down.
+        if len(symbols)>1 or not details:
+            st.markdown("**Leituras dos ativos**")
+            st.dataframe(overview,hide_index=True,width="stretch",height=min(390,36*(len(overview)+1)+3))
         with st.expander("Tabela completa de leituras"):
             st.dataframe(ranking,hide_index=True,width="stretch")
         with st.expander("Histórico de leituras"):
