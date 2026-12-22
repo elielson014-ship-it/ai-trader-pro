@@ -1,0 +1,10 @@
+{
+  "name": "CinePlay",
+  "short_name": "CinePlay",
+  "start_url": "./",
+  "display": "standalone",
+  "background_color": "#090b10",
+  "theme_color": "#090b10",
+  "description": "Catálogo de filmes e animações gratuitos e legais.",
+  "icons": [{"src":"icon.svg","sizes":"any","type":"image/svg+xml","purpose":"any maskable"}]
+}
