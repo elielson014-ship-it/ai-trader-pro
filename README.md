@@ -1,23 +1,17 @@
-# V.E.R.A IA — Freelancer
+# CinePlay
 
-**Central de trabalho privada:** https://ai-freelancer-pro.effervescentcoach16.chatgpt.site
+Catálogo responsivo de obras gratuitas disponibilizadas legalmente. A interface oferece busca e filtros por filmes, séries, novelas e desenhos.
 
-O endereço Streamlit https://ai-trader-pro-ak7hgpgewsmcucmxawqdrj.streamlit.app/ é um atalho público sem dados. A central privada usa a conta ChatGPT do proprietário. Não há duplo login, formulários duplicados, acesso à conta de marketplaces ou credenciais no código.
+## Publicar no GitHub Pages
+1. Abra **Settings → Pages** neste repositório.
+2. Em **Build and deployment**, selecione **Deploy from a branch**.
+3. Escolha a branch **main** e a pasta **/(root)**; clique em **Save**.
+4. Aguarde a publicação. O endereço ficará em https://elielson014-ship-it.github.io/ai-trader-pro/
 
-## Rotina simplificada
+## Instalar no Android
+Abra o site publicado no Chrome e use o menu ⋮ → **Instalar app** ou **Adicionar à tela inicial**.
 
-- A busca diária às 8h salva uma oportunidade principal e uma proposta revisável na tela Hoje, quando houver uma compatível. Se houver condições pendentes, ficam explícitas. Sem vagas inventadas, cobranças ou scraping proibido.
-- Abra o anúncio, revise e copie a proposta; envie pessoalmente pelo marketplace. Se contratado, confirme que o cliente permite IA, revise o briefing já preenchido e solicite a produção em um clique.
-- A fila privada é verificada a cada duas horas das 8h às 20h; o rascunho aparece no mesmo painel para revisão e entrega manual. Serviços já contratados podem ser registrados diretamente em um formulário compacto. Nenhum contrato, envio ou pagamento é automatizado.
-- A seleção e a fila ficam no banco do Site original. Os registros antigos do navegador, finanças e recursos avançados continuam na central. Não foram alterados os dados ou secrets do Supabase.
+## Conteúdo e direitos
+O CinePlay não hospeda nem retransmite os vídeos. Os títulos levam às páginas oficiais de obras independentes. Antes de adicionar qualquer conteúdo, confirme que a licença autoriza a forma de acesso e exibição pretendida.
 
-## Backups
-
-- [Projeto original de trading](https://github.com/elielson014-ship-it/ai-trader-pro/tree/backup-vera-trading-2026-12-19).
-- [Versão freelancer anterior](https://github.com/elielson014-ship-it/ai-trader-pro/tree/backup-vera-freelancer-v2-2026-12-19).
-
-As branches são cópias de código; não incluem banco Supabase nem credenciais. Os módulos de trading remanescentes em main são legado não importado.
-
-## Teste
-
-`python -m unittest -v test_freelancer_workflow.py` verifica o atalho local sem contas reais. A central online mantém testes separados do fluxo de seleção, autorização de produção, fila, rascunho e prevenção de duplicidade.
+Esta é uma versão inicial de catálogo; não é uma plataforma com filmes comerciais, nem possui aplicativo APK nativo.
