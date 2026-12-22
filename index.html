@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#090b10"><meta name="description" content="CinePlay: catálogo de obras gratuitas disponibilizadas legalmente.">
+<link rel="manifest" href="./manifest.json"><title>CinePlay — entretenimento gratuito</title>
+<style>
+:root{color-scheme:dark;--bg:#090b10;--panel:#141923;--muted:#aab3c1;--red:#e50935;--line:#283142}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:#fff;font:16px/1.5 system-ui,Arial,sans-serif}
+header{position:sticky;top:0;z-index:5;background:#090b10ed;backdrop-filter:blur(12px);border-bottom:1px solid var(--line);padding:14px 18px}
+.nav{max-width:1100px;margin:auto;display:flex;align-items:center;gap:18px;flex-wrap:wrap}.brand{font-size:25px;font-weight:900;letter-spacing:-1px}.brand span{color:var(--red)}
+nav{display:flex;gap:12px;flex:1;flex-wrap:wrap}nav button,.filter{background:none;border:0;color:#cbd2dc;font:inherit;cursor:pointer;padding:7px 4px}nav button.active{color:#fff}
+.search{background:#171d28;border:1px solid #30394a;border-radius:9px;color:white;padding:10px 12px;min-width:190px;flex:1;max-width:270px}
+main{max-width:1100px;margin:auto;padding:24px 18px 70px}.hero{min-height:270px;border-radius:18px;padding:28px;display:flex;align-items:end;background:linear-gradient(90deg,#111827 0%,#111827dd 48%,#11182744),radial-gradient(circle at 80% 20%,#8d1638,#253b66 45%,#111827 75%)}
+.eyebrow{color:#ff647f;text-transform:uppercase;font-size:12px;font-weight:800;letter-spacing:2px}.hero h1{font-size:clamp(30px,5vw,48px);line-height:1.05;margin:8px 0}.hero p{color:#d1d7e0;max-width:560px}.primary{background:var(--red);border:0;color:#fff;padding:11px 17px;border-radius:8px;font-weight:800;cursor:pointer}
+.section-head{display:flex;justify-content:space-between;align-items:center;margin:28px 0 12px}.section-head h2{font-size:21px;margin:0}.hint{font-size:13px;color:var(--muted)}
+.filters{display:flex;gap:8px;flex-wrap:wrap;margin:14px 0 18px}.filter{border:1px solid var(--line);border-radius:99px;padding:7px 13px}.filter.active{background:#2a1220;border-color:#8d1d3c;color:#fff}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(155px,1fr));gap:16px}.card{background:var(--panel);border:1px solid var(--line);border-radius:12px;overflow:hidden}.poster{height:190px;display:flex;align-items:end;padding:13px;background:linear-gradient(145deg,var(--c1),var(--c2))}.poster strong{font-size:19px;line-height:1.1;text-shadow:0 2px 5px #000}.cardbody{padding:12px}.meta{font-size:12px;color:var(--muted)}.cardbody p{font-size:13px;color:#c2cad5;min-height:58px}.cardbody a{display:block;text-align:center;text-decoration:none;background:#293344;color:#fff;padding:8px;border-radius:7px;font-size:13px;font-weight:700}.cardbody a:hover{background:var(--red)}
+.empty,.notice{padding:20px;text-align:center;color:var(--muted);border:1px dashed #394456;border-radius:12px}.notice{margin-top:26px;background:#111923;border-style:solid;font-size:13px;text-align:left}.notice strong{color:white}
+footer{border-top:1px solid var(--line);padding:22px;text-align:center;color:var(--muted);font-size:12px}
+@media(max-width:620px){.brand{width:100%}nav{order:3;width:100%;flex-wrap:nowrap;overflow:auto}.search{max-width:none}.hero{min-height:250px;padding:22px}.grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:11px}.poster{height:160px}}
+</style></head>
+<body>
+<header><div class="nav"><div class="brand">CINE<span>PLAY</span></div>
+<nav aria-label="Categorias"><button class="active" data-cat="Todos">Início</button><button data-cat="Filmes">Filmes</button><button data-cat="Séries">Séries</button><button data-cat="Novelas">Novelas</button><button data-cat="Desenhos">Desenhos</button></nav>
+<input id="search" class="search" type="search" placeholder="Buscar título..." aria-label="Buscar título"></div></header>
+<main><section class="hero"><div><div class="eyebrow">Entretenimento gratuito e legal</div><h1>Seu próximo filme<br>começa aqui.</h1><p>Explore produções independentes e animações disponibilizadas gratuitamente por seus criadores.</p><button class="primary" onclick="document.getElementById('catalogo').scrollIntoView({behavior:'smooth'})">Explorar catálogo</button></div></section>
+<div class="section-head" id="catalogo"><h2>Catálogo gratuito</h2><span class="hint" id="count"></span></div>
+<div class="filters"><button class="filter active" data-cat="Todos">Todos</button><button class="filter" data-cat="Filmes">Filmes</button><button class="filter" data-cat="Séries">Séries</button><button class="filter" data-cat="Novelas">Novelas</button><button class="filter" data-cat="Desenhos">Desenhos</button></div>
+<div class="grid" id="grid"></div>
+<div class="notice"><strong>Importante:</strong> esta primeira versão é um catálogo de links para obras independentes gratuitas. O CinePlay não hospeda nem retransmite vídeos de terceiros. Antes de incluir novos títulos, confirme que a licença permite o acesso e a forma de exibição pretendida.</div></main>
+<footer>CinePlay • Projeto independente • Conteúdo com fontes autorizadas</footer>
+<script>
+const titles=[
+{name:"Big Buck Bunny",cat:"Desenhos",year:"2008",desc:"Animação divertida produzida pelo Blender Studio e disponibilizada como filme aberto.",url:"https://peach.blender.org/",c1:"#254d59",c2:"#8c5a32"},
+{name:"Sintel",cat:"Filmes",year:"2010",desc:"Fantasia e aventura: uma jovem parte em busca de seu dragão.",url:"https://durian.blender.org/",c1:"#3b294e",c2:"#a34d48"},
+{name:"Tears of Steel",cat:"Filmes",year:"2012",desc:"Ficção científica independente, criada como projeto aberto do Blender.",url:"https://mango.blender.org/",c1:"#173b50",c2:"#7e3f55"},
+{name:"Caminandes",cat:"Desenhos",year:"2013–2016",desc:"Curtas de animação cômicos sobre um curioso guanaco.",url:"https://studio.blender.org/films/",c1:"#7b4a28",c2:"#d29a45"},
+{name:"Cosmos Laundromat",cat:"Filmes",year:"2015",desc:"Curta de animação experimental sobre escolhas e novas possibilidades.",url:"https://studio.blender.org/films/cosmos-laundromat/",c1:"#203d62",c2:"#6e548b"},
+{name:"Agent 327",cat:"Filmes",year:"2017",desc:"Curta de espionagem e comédia produzido pelo Blender Animation Studio.",url:"https://studio.blender.org/films/agent-327/",c1:"#4a2839",c2:"#a46b38"}];
+let category="Todos";const grid=document.getElementById("grid"),search=document.getElementById("search"),count=document.getElementById("count");
+function render(){const q=search.value.trim().toLocaleLowerCase("pt-BR");const list=titles.filter(x=>(category==="Todos"||x.cat===category)&&(`${x.name} ${x.cat} ${x.desc}`).toLocaleLowerCase("pt-BR").includes(q));count.textContent=list.length+" título(s)";grid.innerHTML=list.length?list.map(x=>`<article class="card"><div class="poster" style="--c1:${x.c1};--c2:${x.c2}"><strong>${x.name}</strong></div><div class="cardbody"><div class="meta">${x.cat} • ${x.year}</div><p>${x.desc}</p><a href="${x.url}" target="_blank" rel="noopener noreferrer">Ver fonte gratuita ↗</a></div></article>`).join(""):'<div class="empty">Nenhum título encontrado. Tente outra busca ou categoria.</div>'}
+function setCategory(cat){category=cat;document.querySelectorAll("[data-cat]").forEach(b=>b.classList.toggle("active",b.dataset.cat===cat));render()}
+document.querySelectorAll("[data-cat]").forEach(b=>b.addEventListener("click",()=>setCategory(b.dataset.cat)));search.addEventListener("input",render);render();
+if("serviceWorker"in navigator&&location.protocol.startsWith("http"))navigator.serviceWorker.register("./sw.js").catch(()=>{});
+</script></body></html>
